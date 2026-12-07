@@ -35,6 +35,9 @@ type LibraryConfig struct {
 	Enabled     bool     `json:"enabled"`
 }
 
+// APIConfig configures the embedded HTTP API server. OpenAIEnabled exposes
+// OpenAI-compatible /v1 endpoints alongside the native /api/v1 routes; it
+// defaults to true and can be set to false to serve only the native API.
 type APIConfig struct {
 	Enabled        bool     `json:"enabled"`
 	Host           string   `json:"host"`
@@ -42,6 +45,7 @@ type APIConfig struct {
 	Autostart      bool     `json:"autostart"`
 	LogRequests    bool     `json:"log_requests"`
 	ShowGinLogs    bool     `json:"show_gin_logs"`
+	OpenAIEnabled  bool     `json:"openai_enabled"`
 	APIKey         string   `json:"api_key,omitempty"`
 	AllowedOrigins []string `json:"allowed_origins,omitempty"`
 }
@@ -366,7 +370,7 @@ func defaultConfig() *Config {
 		ConfirmLongInput: true, // default to enabled for safety
 		Search:           SearchConfig{MaxResults: 10, IncludeSnippet: true, MaxRetries: 3, RetryDelay: 1},
 		Library:          LibraryConfig{Directories: []string{}, Enabled: true},
-		API:              APIConfig{Host: "127.0.0.1", Port: 8080},
+		API:              APIConfig{Host: "127.0.0.1", Port: 8080, OpenAIEnabled: true},
 		Speak:            defaultSpeakConfig(),
 		Tray:             defaultTrayConfig(),
 		RateLimit:        defaultRateLimitConfig(),
@@ -1547,6 +1551,7 @@ func handleAPISettings(cfg *Config) {
 				fmt.Sprintf("Port (%d)", cfg.API.Port),
 				fmt.Sprintf("API key (%t)", cfg.API.APIKey != ""),
 				fmt.Sprintf("Autostart on launch (%t)", cfg.API.Autostart),
+				fmt.Sprintf("OpenAI-compatible API (%t)", cfg.API.OpenAIEnabled),
 				fmt.Sprintf("Log API Requests (%t)", cfg.API.LogRequests),
 				fmt.Sprintf("Show GIN Logs (%t)", cfg.API.ShowGinLogs),
 				"Back",
@@ -1571,6 +1576,9 @@ func handleAPISettings(cfg *Config) {
 		case strings.HasPrefix(choice, "Autostart"):
 			cfg.API.Autostart = !cfg.API.Autostart
 			saveAndReport(cfg, fmt.Sprintf("API Autostart set to: %t", cfg.API.Autostart))
+		case strings.HasPrefix(choice, "OpenAI-compatible"):
+			cfg.API.OpenAIEnabled = !cfg.API.OpenAIEnabled
+			saveAndReport(cfg, fmt.Sprintf("OpenAI-compatible API set to: %t", cfg.API.OpenAIEnabled))
 		case strings.HasPrefix(choice, "Log API Requests"):
 			cfg.API.LogRequests = !cfg.API.LogRequests
 			saveAndReport(cfg, fmt.Sprintf("API Request Logging set to: %t", cfg.API.LogRequests))

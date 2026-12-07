@@ -89,7 +89,7 @@ func TestResetConfigurationToDefaultsResetsEveryFieldAndPersists(t *testing.T) {
 		Appearance:       AppearanceConfig{Theme: "official", FrameResponses: true, FrameWidthMode: ui.FrameWidthMaximum, FrameMaxWidth: 112, FrameLineWeight: ui.FrameLineSingle},
 		Search:           SearchConfig{MaxResults: 10, IncludeSnippet: true, MaxRetries: 3, RetryDelay: 1},
 		Library:          LibraryConfig{Directories: []string{}, Enabled: true},
-		API:              APIConfig{Host: "127.0.0.1", Port: 8080, LogRequests: true, ShowGinLogs: true},
+		API:              APIConfig{Host: "127.0.0.1", Port: 8080, LogRequests: true, ShowGinLogs: true, OpenAIEnabled: true},
 		Speak:            SpeakConfig{Voice: "voice-1", WindowWidth: 480, WindowHeight: 500, ShowTranscript: true, Volume: 100, ReadinessSound: true, AutoStart: true, SchemaVersion: 3},
 		Tray:             TrayConfig{TextShortcut: "Ctrl+Alt+D", VoiceShortcut: "Ctrl+Alt+V"},
 		RateLimit:        RateLimitConfig{CooldownMinutes: 10},

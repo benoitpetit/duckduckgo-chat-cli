@@ -24,7 +24,7 @@
 //	@license.url				https://opensource.org/licenses/MIT
 //
 //	@host						127.0.0.1:8080
-//	@BasePath					/api/v1
+//	@BasePath					/
 //
 //	@schemes					http https
 //

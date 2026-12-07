@@ -1,4 +1,4 @@
-basePath: /api/v1
+basePath: /
 definitions:
   APIError:
     description: API error information
@@ -163,6 +163,104 @@ definitions:
         example: 8
         type: integer
     type: object
+  api.OpenAIChatCompletionRequest:
+    properties:
+      messages:
+        items:
+          $ref: '#/definitions/api.OpenAIChatMessage'
+        type: array
+      model:
+        type: string
+      stream:
+        type: boolean
+    required:
+    - messages
+    type: object
+  api.OpenAIChatMessage:
+    properties:
+      content:
+        type: string
+      role:
+        type: string
+    required:
+    - role
+    type: object
+  api.openAIChatCompletion:
+    properties:
+      choices:
+        items:
+          $ref: '#/definitions/api.openAIChoice'
+        type: array
+      created:
+        type: integer
+      id:
+        type: string
+      model:
+        type: string
+      object:
+        type: string
+      usage:
+        $ref: '#/definitions/api.openAIUsage'
+    type: object
+  api.openAIChoice:
+    properties:
+      finish_reason:
+        type: string
+      index:
+        type: integer
+      message:
+        $ref: '#/definitions/api.openAIMessage'
+    type: object
+  api.openAIErrorBody:
+    properties:
+      code:
+        type: string
+      message:
+        type: string
+      type:
+        type: string
+    type: object
+  api.openAIErrorEnvelope:
+    properties:
+      error:
+        $ref: '#/definitions/api.openAIErrorBody'
+    type: object
+  api.openAIMessage:
+    properties:
+      content:
+        type: string
+      role:
+        type: string
+    type: object
+  api.openAIModel:
+    properties:
+      created:
+        type: integer
+      id:
+        type: string
+      object:
+        type: string
+      owned_by:
+        type: string
+    type: object
+  api.openAIModelList:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/api.openAIModel'
+        type: array
+      object:
+        type: string
+    type: object
+  api.openAIUsage:
+    properties:
+      completion_tokens:
+        type: integer
+      prompt_tokens:
+        type: integer
+      total_tokens:
+        type: integer
+    type: object
 host: 127.0.0.1:8080
 info:
   contact:
@@ -177,7 +275,7 @@ info:
   title: duckduckgo-chat-cli API
   version: 1.9.4
 paths:
-  /chat:
+  /api/v1/chat:
     post:
       consumes:
       - application/json
@@ -222,7 +320,7 @@ paths:
       summary: Send a chat message
       tags:
       - Chat
-  /chat/stream:
+  /api/v1/chat/stream:
     post:
       consumes:
       - application/json
@@ -263,7 +361,7 @@ paths:
       summary: Stream a chat response
       tags:
       - Chat
-  /health:
+  /api/v1/health:
     get:
       description: Check the health status of the API server
       produces:
@@ -281,7 +379,7 @@ paths:
       summary: Health check
       tags:
       - Health
-  /history:
+  /api/v1/history:
     delete:
       description: Clear the current chat session history
       produces:
@@ -340,7 +438,7 @@ paths:
       summary: Get chat history
       tags:
       - Chat
-  /models:
+  /api/v1/models:
     get:
       description: Retrieve list of all available AI models
       produces:
@@ -393,7 +491,7 @@ paths:
       summary: Change AI model
       tags:
       - Models
-  /session:
+  /api/v1/session:
     get:
       description: Get information about the current chat session
       produces:
@@ -406,6 +504,49 @@ paths:
       summary: Get session information
       tags:
       - Session
+  /v1/chat/completions:
+    post:
+      consumes:
+      - application/json
+      description: Send an OpenAI-style conversation and receive a Duck.ai response
+      parameters:
+      - description: Chat completion request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/api.OpenAIChatCompletionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Chat completion
+          schema:
+            $ref: '#/definitions/api.openAIChatCompletion'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/api.openAIErrorEnvelope'
+        "404":
+          description: Model not found
+          schema:
+            $ref: '#/definitions/api.openAIErrorEnvelope'
+      summary: Create chat completion (OpenAI-compatible)
+      tags:
+      - OpenAI
+  /v1/models:
+    get:
+      description: Retrieve available models in the OpenAI model list format
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OpenAI model list
+          schema:
+            $ref: '#/definitions/api.openAIModelList'
+      summary: List models (OpenAI-compatible)
+      tags:
+      - OpenAI
 schemes:
 - http
 - https

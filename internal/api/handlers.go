@@ -28,7 +28,7 @@ var startTime = time.Now()
 // @Success      200 {object} APIResponse{data=ChatResponse} "Successful chat response"
 // @Failure      400 {object} APIResponse{error=APIError} "Invalid request"
 // @Failure      500 {object} APIResponse{error=APIError} "Internal server error"
-// @Router       /chat [post]
+// @Router       /api/v1/chat [post]
 func ChatHandler(session *Session) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		session.mu.Lock()
@@ -121,7 +121,7 @@ func ChatHandler(session *Session) gin.HandlerFunc {
 // @Success      200 {string} string "Server-sent events: start, delta, done, or error"
 // @Failure      400 {object} APIResponse{error=APIError} "Invalid request"
 // @Failure      401 {object} APIResponse{error=APIError} "Unauthorized"
-// @Router       /chat/stream [post]
+// @Router       /api/v1/chat/stream [post]
 func StreamingChatHandler(session *Session) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		session.mu.Lock()
@@ -251,7 +251,7 @@ func streamAPIError(err error) *APIError {
 // @Param        offset query int false "Number of messages to skip" default(0)
 // @Success      200 {object} APIResponse{data=HistoryResponse} "Chat history retrieved successfully"
 // @Failure      400 {object} APIResponse{error=APIError} "Invalid query parameters"
-// @Router       /history [get]
+// @Router       /api/v1/history [get]
 func HistoryHandler(session *Session) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		session.mu.RLock()
@@ -324,7 +324,7 @@ func HistoryHandler(session *Session) gin.HandlerFunc {
 // @Tags         Models
 // @Produce      json
 // @Success      200 {object} APIResponse{data=ModelsResponse} "Available models retrieved successfully"
-// @Router       /models [get]
+// @Router       /api/v1/models [get]
 func ModelsHandler(session *Session) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		session.mu.RLock()
@@ -359,7 +359,7 @@ func ModelsHandler(session *Session) gin.HandlerFunc {
 // @Param        request body ModelChangeRequest true "Model change request"
 // @Success      200 {object} APIResponse{data=ModelInfo} "Model changed successfully"
 // @Failure      400 {object} APIResponse{error=APIError} "Invalid request or model not found"
-// @Router       /models [post]
+// @Router       /api/v1/models [post]
 func ModelChangeHandler(session *Session) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		session.mu.Lock()
@@ -426,7 +426,7 @@ func ModelChangeHandler(session *Session) gin.HandlerFunc {
 // @Tags         Health
 // @Produce      json
 // @Success      200 {object} APIResponse{data=HealthResponse} "Service is healthy"
-// @Router       /health [get]
+// @Router       /api/v1/health [get]
 func HealthHandler() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uptime := time.Since(startTime)
@@ -467,7 +467,7 @@ func HealthHandler() gin.HandlerFunc {
 // @Produce      json
 // @Success      200 {object} APIResponse "Chat history cleared successfully"
 // @Failure      500 {object} APIResponse{error=APIError} "Unable to archive the current conversation"
-// @Router       /history [delete]
+// @Router       /api/v1/history [delete]
 func ClearHistoryHandler(session *Session) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		session.mu.Lock()
@@ -498,7 +498,7 @@ func ClearHistoryHandler(session *Session) gin.HandlerFunc {
 // @Tags         Session
 // @Produce      json
 // @Success      200 {object} APIResponse "Session information retrieved successfully"
-// @Router       /session [get]
+// @Router       /api/v1/session [get]
 func SessionInfoHandler(session *Session) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		session.mu.RLock()

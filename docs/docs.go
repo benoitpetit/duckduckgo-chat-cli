@@ -24,7 +24,7 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
-        "/chat": {
+        "/api/v1/chat": {
             "post": {
                 "description": "Send a message to the AI and receive a response",
                 "consumes": [
@@ -106,7 +106,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/chat/stream": {
+        "/api/v1/chat/stream": {
             "post": {
                 "description": "Send a chat message and receive start, delta, and terminal SSE events",
                 "consumes": [
@@ -176,7 +176,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/health": {
+        "/api/v1/health": {
             "get": {
                 "description": "Check the health status of the API server",
                 "produces": [
@@ -208,7 +208,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/history": {
+        "/api/v1/history": {
             "get": {
                 "description": "Retrieve the complete chat session history",
                 "produces": [
@@ -310,7 +310,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/models": {
+        "/api/v1/models": {
             "get": {
                 "description": "Retrieve list of all available AI models",
                 "produces": [
@@ -404,7 +404,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/session": {
+        "/api/v1/session": {
             "get": {
                 "description": "Get information about the current chat session",
                 "produces": [
@@ -419,6 +419,72 @@ const docTemplate = `{
                         "description": "Session information retrieved successfully",
                         "schema": {
                             "$ref": "#/definitions/APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/chat/completions": {
+            "post": {
+                "description": "Send an OpenAI-style conversation and receive a Duck.ai response",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "OpenAI"
+                ],
+                "summary": "Create chat completion (OpenAI-compatible)",
+                "parameters": [
+                    {
+                        "description": "Chat completion request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.OpenAIChatCompletionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Chat completion",
+                        "schema": {
+                            "$ref": "#/definitions/api.openAIChatCompletion"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/api.openAIErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Model not found",
+                        "schema": {
+                            "$ref": "#/definitions/api.openAIErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/models": {
+            "get": {
+                "description": "Retrieve available models in the OpenAI model list format",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "OpenAI"
+                ],
+                "summary": "List models (OpenAI-compatible)",
+                "responses": {
+                    "200": {
+                        "description": "OpenAI model list",
+                        "schema": {
+                            "$ref": "#/definitions/api.openAIModelList"
                         }
                     }
                 }
@@ -652,6 +718,158 @@ const docTemplate = `{
                     "example": 8
                 }
             }
+        },
+        "api.OpenAIChatCompletionRequest": {
+            "type": "object",
+            "required": [
+                "messages"
+            ],
+            "properties": {
+                "messages": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.OpenAIChatMessage"
+                    }
+                },
+                "model": {
+                    "type": "string"
+                },
+                "stream": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "api.OpenAIChatMessage": {
+            "type": "object",
+            "required": [
+                "role"
+            ],
+            "properties": {
+                "content": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.openAIChatCompletion": {
+            "type": "object",
+            "properties": {
+                "choices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.openAIChoice"
+                    }
+                },
+                "created": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "object": {
+                    "type": "string"
+                },
+                "usage": {
+                    "$ref": "#/definitions/api.openAIUsage"
+                }
+            }
+        },
+        "api.openAIChoice": {
+            "type": "object",
+            "properties": {
+                "finish_reason": {
+                    "type": "string"
+                },
+                "index": {
+                    "type": "integer"
+                },
+                "message": {
+                    "$ref": "#/definitions/api.openAIMessage"
+                }
+            }
+        },
+        "api.openAIErrorBody": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.openAIErrorEnvelope": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "$ref": "#/definitions/api.openAIErrorBody"
+                }
+            }
+        },
+        "api.openAIMessage": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.openAIModel": {
+            "type": "object",
+            "properties": {
+                "created": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "object": {
+                    "type": "string"
+                },
+                "owned_by": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.openAIModelList": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.openAIModel"
+                    }
+                },
+                "object": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.openAIUsage": {
+            "type": "object",
+            "properties": {
+                "completion_tokens": {
+                    "type": "integer"
+                },
+                "prompt_tokens": {
+                    "type": "integer"
+                },
+                "total_tokens": {
+                    "type": "integer"
+                }
+            }
         }
     },
     "securityDefinitions": {
@@ -668,7 +886,7 @@ const docTemplate = `{
 var SwaggerInfo = &swag.Spec{
 	Version:          "1.9.4",
 	Host:             "127.0.0.1:8080",
-	BasePath:         "/api/v1",
+	BasePath:         "/",
 	Schemes:          []string{"http", "https"},
 	Title:            "duckduckgo-chat-cli API",
 	Description:      "REST API for Duck.ai Chat CLI - programmatic access to AI chat functionality",

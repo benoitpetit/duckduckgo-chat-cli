@@ -174,6 +174,17 @@ func setupRouter(session *Session, cfg *config.Config) *gin.Engine {
 		v1.GET("/health", HealthHandler())
 	}
 
+	// OpenAI-compatible endpoints (optional) so drop-in clients such as the
+	// OpenAI SDKs can talk to Duck.ai through this server.
+	if cfg.API.OpenAIEnabled {
+		openai := router.Group("/v1")
+		openai.Use(apiKeyMiddleware(cfg.API.APIKey))
+		{
+			openai.GET("/models", OpenAIModelsHandler(session))
+			openai.POST("/chat/completions", OpenAIChatCompletionsHandler(session))
+		}
+	}
+
 	return router
 }
 

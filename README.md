@@ -1,5 +1,7 @@
 # DuckDuckGo AI Chat CLI
 
+This fork adds support to complient OpenAI api `response` and connection with tools supporting this API.
+
 <div align="center">
   <img src="./docs/images/logobig.png" width="1000" alt="DuckDuckGo AI Chat CLI">
   <br>

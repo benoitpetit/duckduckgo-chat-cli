@@ -2,8 +2,10 @@ package voice
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net/url"
+	"os"
 	"os/exec"
 	"sync"
 	"time"
@@ -12,11 +14,13 @@ import (
 	"duckduckgo-chat-cli/internal/config"
 
 	cdpbrowser "github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 )
 
 type ChromiumOpener struct {
-	Settings config.SpeakConfig
+	Settings  config.SpeakConfig
+	AudioFile string
 }
 
 const chromiumAppStartURL = "data:text/html,%3C!doctype%20html%3E%3Ctitle%3EDuck.ai%20Speak%3C%2Ftitle%3E"
@@ -113,6 +117,16 @@ func (opener ChromiumOpener) Open(ctx context.Context, address string) (BrowserS
 					Origin:     origin,
 				})
 			}
+		}
+	}
+	if err == nil && opener.AudioFile != "" {
+		wav, readErr := os.ReadFile(opener.AudioFile)
+		if readErr != nil {
+			err = readErr
+		} else {
+			// Supply initial audio to the same player used by the voice window.
+			script := `window.__duckchatInitialAudio = "` + base64.StdEncoding.EncodeToString(wav) + `";`
+			_, err = chromedp.Call(browserCtx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: script})
 		}
 	}
 	if err == nil {

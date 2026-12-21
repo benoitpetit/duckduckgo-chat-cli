@@ -93,6 +93,17 @@
         <span class="button-label">End</span>
       </button>
     </div>
+    <div class="audio-input-actions">
+      <button id="upload-audio-button" class="button button-secondary audio-upload" type="button" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg>
+        <span>Upload audio</span>
+      </button>
+      <button id="use-mic-button" class="button button-secondary audio-upload" type="button" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"/></svg>
+        <span>Use microphone</span>
+      </button>
+    </div>
+    <input id="audio-file-input" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.webm" hidden>
     <audio id="remote-audio" autoplay playsinline aria-hidden="true"></audio>
   </main>
 

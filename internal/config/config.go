@@ -265,24 +265,25 @@ func normalizeDashboardConfig(cfg *DashboardConfig) {
 }
 
 type Config struct {
-	TOSAccepted      bool              `json:"tos_accepted"`
-	DefaultModel     string            `json:"default_model"`
-	ExportDir        string            `json:"export_dir"`
-	LastUpdateTime   time.Time         `json:"last_update_time"`
-	Appearance       AppearanceConfig  `json:"appearance"`
-	Search           SearchConfig      `json:"search"`
-	Library          LibraryConfig     `json:"library"`
-	API              APIConfig         `json:"api"`
-	Tools            ToolsConfig       `json:"tools"`
-	Speak            SpeakConfig       `json:"speak"`
-	Tray             TrayConfig        `json:"tray"`
-	RateLimit        RateLimitConfig   `json:"rate_limit"`
-	Dashboard        DashboardConfig   `json:"dashboard"`
-	Coordinate       CoordinateConfig  `json:"coordinate,omitempty"`
-	ShowMenu         bool              `json:"show_menu"`
-	GlobalPrompt     string            `json:"global_prompt"`
-	ConfirmLongInput bool              `json:"confirm_long_input"`
-	Prompts          map[string]string `json:"prompts"`
+	TOSAccepted          bool              `json:"tos_accepted"`
+	DefaultModel         string            `json:"default_model"`
+	ExportDir            string            `json:"export_dir"`
+	LastUpdateTime       time.Time         `json:"last_update_time"`
+	Appearance           AppearanceConfig  `json:"appearance"`
+	Search               SearchConfig      `json:"search"`
+	Library              LibraryConfig     `json:"library"`
+	API                  APIConfig         `json:"api"`
+	Tools                ToolsConfig       `json:"tools"`
+	DictationAutoConsent bool              `json:"dictation_auto_consent"`
+	Speak                SpeakConfig       `json:"speak"`
+	Tray                 TrayConfig        `json:"tray"`
+	RateLimit            RateLimitConfig   `json:"rate_limit"`
+	Dashboard            DashboardConfig   `json:"dashboard"`
+	Coordinate           CoordinateConfig  `json:"coordinate,omitempty"`
+	ShowMenu             bool              `json:"show_menu"`
+	GlobalPrompt         string            `json:"global_prompt"`
+	ConfirmLongInput     bool              `json:"confirm_long_input"`
+	Prompts              map[string]string `json:"prompts"`
 }
 
 func Initialize() *Config {
@@ -358,20 +359,21 @@ func normalizeAppearanceConfig(cfg *AppearanceConfig) {
 
 func defaultConfig() *Config {
 	return &Config{
-		TOSAccepted:      false,
-		DefaultModel:     string(models.Default()),
-		ExportDir:        defaultExportPath(),
-		LastUpdateTime:   time.Now(),
-		Appearance:       defaultAppearanceConfig(),
-		ConfirmLongInput: true, // default to enabled for safety
-		Search:           SearchConfig{MaxResults: 10, IncludeSnippet: true, MaxRetries: 3, RetryDelay: 1},
-		Library:          LibraryConfig{Directories: []string{}, Enabled: true},
-		API:              APIConfig{Host: "127.0.0.1", Port: 8080},
-		Speak:            defaultSpeakConfig(),
-		Tray:             defaultTrayConfig(),
-		RateLimit:        defaultRateLimitConfig(),
-		Dashboard:        defaultDashboardConfig(),
-		Prompts:          make(map[string]string),
+		TOSAccepted:          false,
+		DefaultModel:         string(models.Default()),
+		ExportDir:            defaultExportPath(),
+		LastUpdateTime:       time.Now(),
+		Appearance:           defaultAppearanceConfig(),
+		ConfirmLongInput:     true, // default to enabled for safety
+		Search:               SearchConfig{MaxResults: 10, IncludeSnippet: true, MaxRetries: 3, RetryDelay: 1},
+		Library:              LibraryConfig{Directories: []string{}, Enabled: true},
+		API:                  APIConfig{Host: "127.0.0.1", Port: 8080},
+		DictationAutoConsent: false,
+		Speak:                defaultSpeakConfig(),
+		Tray:                 defaultTrayConfig(),
+		RateLimit:            defaultRateLimitConfig(),
+		Dashboard:            defaultDashboardConfig(),
+		Prompts:              make(map[string]string),
 	}
 }
 

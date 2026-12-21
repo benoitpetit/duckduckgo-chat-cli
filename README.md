@@ -127,7 +127,8 @@ These slash commands are typed at the `You:` prompt after the interactive chat s
 | `/retry [instruction]` | Regenerate and replace the last chat answer               |
 | `/notes [show\|add <text>\|clear]` | Manage local notes attached to this session            |
 | `/load [session_id [--full]]` | Restore a saved conversation, optionally with its full transcript |
-| `/speak`              | Start or restore a voice conversation                     |
+| `/speak [audio-file]` | Start a voice conversation, optionally using saved audio |
+| `/dictate [audio-file]` | Transcribe microphone audio or a file into the editable prompt |
 | `/image [idea]`       | Generate an image, with an optional guided prompt flow    |
 | `/coordinate [cancel\|runs\|show <run_id>]` | Coordinate models and browse saved reports |
 
@@ -156,7 +157,9 @@ These slash commands are typed at the `You:` prompt after the interactive chat s
 | `/version`                           | Show version information                           |
 | `/exit`                              | Close the interactive chat                         |
 
-Use `&&` to combine `/file`, `/url`, and `/search` before a prompt. `/library`, `/prompt`, `/image`, `/coordinate`, `/speak`, `/branch`, `/retry`, and `/notes` are standalone commands. `/context` shows measured text and image sizes separately; token counts remain rough estimates. `/sources save` stores local references, not hidden copies of source content. Default panels and labels show short file names rather than local paths; a Markdown conversation export includes source URIs and local session notes. The [user guide](docs/USAGE.md) has examples and more detail about each command.
+Use `/dictate setup` to review Duck.ai’s first-use consent prompts in a browser. Dictation uses Chrome or Chromium and FFmpeg; microphone recording currently requires Linux with PipeWire (`pw-record`). Run `duckchat --dictate audio.wav` for JSON transcription output.
+
+Use `&&` to combine `/file`, `/url`, and `/search` before a prompt. `/library`, `/prompt`, `/image`, `/coordinate`, `/speak`, `/dictate`, `/branch`, `/retry`, and `/notes` are standalone commands. `/context` shows measured text and image sizes separately; token counts remain rough estimates. `/sources save` stores local references, not hidden copies of source content. Default panels and labels show short file names rather than local paths; a Markdown conversation export includes source URIs and local session notes. The [user guide](docs/USAGE.md) has examples and more detail about each command.
 
 `/file` and `/library` also accept text-based PDFs. Extracted text retains `[Page N]` markers; PDF input and extracted text are each limited to 10 MiB, and library imports also keep the existing 2 MiB aggregate context limit. Scanned PDFs without embedded text are not OCR'd, and password-protected PDFs are unsupported.
 

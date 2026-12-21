@@ -147,7 +147,9 @@ async function restoreMicrophone() {
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1, sampleRate: 48000 },
     });
     if (!isCurrentAttempt(attempt)) return;
-    await sender.replaceTrack(stream.getAudioTracks()[0]);
+    const track = stream.getAudioTracks()[0];
+    track.enabled = false;
+    await sender.replaceTrack(track);
     if (!isCurrentAttempt(attempt)) return;
     fileAudio.close();
     fileAudio = null;
@@ -157,7 +159,13 @@ async function restoreMicrophone() {
     applyMicrophoneState();
     showError("");
   } catch (error) {
-    if (isCurrentAttempt(attempt)) showError("Could not switch to the microphone. Check microphone permissions.");
+    if (isCurrentAttempt(attempt)) {
+      if (error.name === "NotFoundError") {
+        showError("No microphone detected. Connect one and try again.");
+      } else {
+        showError("Could not switch to the microphone. Check microphone permissions.");
+      }
+    }
   } finally {
     stream?.getTracks().forEach(track => track.stop());
     ui.useMic.disabled = false;

@@ -404,3 +404,5 @@ button { font: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; scroll-behavior: auto !important; transition: none !important; }
 }
+
+.audio-upload { width: 100%; margin-top: 8px; min-height: 36px; border-color: #ffffff18; color: #d9e1dc; background: #ffffff08; }

@@ -124,27 +124,8 @@ func (opener ChromiumOpener) Open(ctx context.Context, address string) (BrowserS
 		if readErr != nil {
 			err = readErr
 		} else {
-			script := `(() => {
-				navigator.mediaDevices.getUserMedia = async () => {
-					const context = new AudioContext();
-					const bytes = Uint8Array.from(atob("` + base64.StdEncoding.EncodeToString(wav) + `"), c => c.charCodeAt(0));
-					const audio = await context.decodeAudioData(bytes.buffer);
-					const source = context.createBufferSource();
-					const output = context.createMediaStreamDestination();
-					source.buffer = audio;
-					source.connect(output);
-					const pill = document.getElementById('connection-pill');
-					const start = () => {
-						if (pill.dataset.state !== 'connected') return;
-						observer.disconnect();
-						void context.resume().then(() => source.start(context.currentTime + 0.5));
-					};
-					const observer = new MutationObserver(start);
-					observer.observe(pill, { attributes: true, attributeFilter: ['data-state'] });
-					start();
-					return output.stream;
-				};
-			})();`
+			// Supply initial audio to the same player used by the voice window.
+			script := `window.__duckchatInitialAudio = "` + base64.StdEncoding.EncodeToString(wav) + `";`
 			_, err = chromedp.Call(browserCtx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: script})
 		}
 	}

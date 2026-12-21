@@ -27,6 +27,9 @@ const ui = {
   endLabel: document.querySelector("#end-button .button-label"),
   audioEnable: document.querySelector("#audio-enable-button"),
   audio: document.querySelector("#remote-audio"),
+  uploadAudio: document.querySelector("#upload-audio-button"),
+  audioFile: document.querySelector("#audio-file-input"),
+  useMic: document.querySelector("#use-mic-button"),
   userSubtitle: document.querySelector("#user-subtitle-panel"),
   userTranscript: document.querySelector("#user-transcript"),
   assistantSubtitle: document.querySelector("#assistant-subtitle-panel"),
@@ -48,6 +51,120 @@ let settings = { ...defaultSettings };
 let peer = null;
 let channel = null;
 let microphone = null;
+let fileAudio = null;
+let pendingAudio = window.__duckchatInitialAudio
+  ? Uint8Array.from(atob(window.__duckchatInitialAudio), c => c.charCodeAt(0)).buffer
+  : null;
+delete window.__duckchatInitialAudio;
+
+async function createFileAudio(bytes) {
+  const context = new AudioContext();
+  try {
+    const audio = await context.decodeAudioData(bytes);
+    if (!audio.duration || audio.duration > 300) throw new Error("Choose audio up to five minutes long.");
+    const destination = context.createMediaStreamDestination();
+    const source = context.createBufferSource();
+    source.buffer = audio;
+    source.connect(destination);
+    // Keep RTP flowing after playback so the remote speech detector can
+    // observe trailing silence and commit the utterance.
+    const silence = context.createConstantSource();
+    silence.offset.value = 0;
+    silence.connect(destination);
+    silence.start();
+    return {
+      stream: destination.stream,
+      started: false,
+      async start() {
+        if (this.started) return;
+        this.started = true;
+        await context.resume();
+        source.start(context.currentTime + 0.5);
+      },
+      close() {
+        destination.stream.getTracks().forEach(track => track.stop());
+        void context.close();
+      },
+    };
+  } catch (error) {
+    await context.close();
+    throw error;
+  }
+}
+
+async function selectVoiceAudio(file) {
+  if (!file) return;
+  if (file.size > 50 * 1024 * 1024) {
+    showError("Choose an audio file smaller than 50 MB.");
+    return;
+  }
+  ui.uploadAudio.disabled = true;
+  const attempt = sessionAttempt;
+  try {
+    const bytes = await file.arrayBuffer();
+    if (!isCurrentAttempt(attempt)) return;
+    pendingAudio = bytes;
+    if (peer && channel?.readyState === "open" && voiceContextReady && !ended) {
+      const sender = peer.getSenders().find(item => item.track?.kind === "audio");
+      if (!sender) throw new Error("The audio connection is not ready.");
+      const next = await createFileAudio(pendingAudio);
+      if (!isCurrentAttempt(attempt)) { next.close(); return; }
+      const old = microphone;
+      try {
+        await sender.replaceTrack(next.stream.getAudioTracks()[0]);
+      } catch (error) {
+        next.close();
+        throw error;
+      }
+      if (!isCurrentAttempt(attempt)) { next.close(); return; }
+      fileAudio?.close();
+      fileAudio = next;
+      ui.useMic.hidden = false;
+      microphone = next.stream;
+      old?.getTracks().forEach(track => track.stop());
+      pendingAudio = null;
+      applyMicrophoneState();
+    } else {
+      await startSession();
+    }
+  } catch (error) {
+    pendingAudio = null;
+    showError(error.message || "Could not open this audio file.");
+  } finally {
+    ui.uploadAudio.disabled = ended || (ui.controls.dataset.mode !== "idle" && peer?.connectionState !== "connected");
+  }
+}
+
+async function restoreMicrophone() {
+  const attempt = sessionAttempt;
+  const sender = peer?.getSenders().find(item => item.track?.kind === "audio");
+  if (!sender || !fileAudio || ended) return;
+  ui.useMic.disabled = true;
+  ui.uploadAudio.disabled = true;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1, sampleRate: 48000 },
+    });
+    if (!isCurrentAttempt(attempt)) return;
+    await sender.replaceTrack(stream.getAudioTracks()[0]);
+    if (!isCurrentAttempt(attempt)) return;
+    fileAudio.close();
+    fileAudio = null;
+    microphone = stream;
+    stream = null;
+    ui.useMic.hidden = true;
+    applyMicrophoneState();
+    showError("");
+  } catch (error) {
+    if (isCurrentAttempt(attempt)) showError("Could not switch to the microphone. Check microphone permissions.");
+  } finally {
+    stream?.getTracks().forEach(track => track.stop());
+    ui.useMic.disabled = false;
+    ui.uploadAudio.disabled = ended || peer?.connectionState !== "connected";
+  }
+}
+
 let remoteAudioTrack = null;
 let readinessSoundAttempt = 0;
 let muted = false;
@@ -152,6 +269,9 @@ function markVoiceConnectionReady() {
   if (!peerConnected || !sessionChannelOpen || !voiceContextReady || ended) return false;
 
   setConnection("connected", "Connected");
+  ui.uploadAudio.disabled = false;
+  ui.useMic.hidden = !fileAudio;
+  applyMicrophoneState();
   setDuck("listening");
   if (readinessSoundAttempt !== sessionAttempt) {
     readinessSoundAttempt = sessionAttempt;
@@ -229,6 +349,7 @@ function showTerminationPanel(message) {
   clearSubtitles();
   stopMedia();
   ui.controls.hidden = true;
+  ui.uploadAudio.hidden = true;
   ui.subtitleSlot.hidden = true;
   ui.terminationPanel.hidden = false;
   ui.terminationMessage.textContent = message;
@@ -313,6 +434,8 @@ function appendUserTranscript(delta) {
 
 function setControlsMode(mode) {
   ui.controls.dataset.mode = mode;
+  ui.uploadAudio.disabled = mode !== "idle";
+  ui.uploadAudio.hidden = mode === "ended";
   ui.start.hidden = mode !== "idle";
   ui.minimize.hidden = mode !== "active";
   ui.mute.hidden = mode !== "active";
@@ -430,6 +553,7 @@ function applyMicrophoneState() {
   if (microphone) {
     const enabled = canTransmitMicrophone(muted, assistantAudioGateActive, voiceContextReady);
     for (const track of microphone.getAudioTracks()) track.enabled = enabled;
+    if (enabled && fileAudio && peer?.connectionState === "connected" && channel?.readyState === "open") void fileAudio.start().catch(() => showError("Could not play the selected audio file."));
   }
   setMuteButton();
 }
@@ -487,6 +611,9 @@ function stopMedia() {
     for (const track of microphone.getTracks()) track.stop();
     microphone = null;
   }
+  fileAudio?.close();
+  fileAudio = null;
+  ui.useMic.hidden = true;
   ui.audio.pause();
   ui.audio.srcObject = null;
   ui.audioEnable.hidden = true;
@@ -749,7 +876,7 @@ async function startSession() {
   try {
     const missingFeatures = [];
     if (!window.isSecureContext) missingFeatures.push("secure context");
-    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") missingFeatures.push("microphone capture");
+    if (!pendingAudio && (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function")) missingFeatures.push("microphone capture");
     if (typeof RTCPeerConnection !== "function") missingFeatures.push("RTCPeerConnection");
     if (missingFeatures.length > 0) {
       const hint = " This conversation requires a recent version of Google Chrome or Chromium. Update your browser and relaunch /speak.";
@@ -758,7 +885,11 @@ async function startSession() {
       throw error;
     }
 
-    const microphoneStream = await navigator.mediaDevices.getUserMedia({
+    if (pendingAudio) {
+      fileAudio = await createFileAudio(pendingAudio);
+      pendingAudio = null;
+    }
+    const microphoneStream = fileAudio?.stream || await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1, sampleRate: 48000 },
     });
     if (!isCurrentAttempt(attempt)) {
@@ -898,6 +1029,13 @@ function retrySession() {
   void startSession();
 }
 
+ui.uploadAudio.addEventListener("click", () => ui.audioFile.click());
+ui.useMic.addEventListener("click", () => void restoreMicrophone());
+ui.audioFile.addEventListener("change", () => {
+  const file = ui.audioFile.files[0];
+  ui.audioFile.value = "";
+  void selectVoiceAudio(file);
+});
 ui.start.addEventListener("click", () => void startSession());
 ui.minimize.addEventListener("click", () => void minimizeVoiceWindow());
 ui.mute.addEventListener("click", toggleMute);
@@ -940,10 +1078,11 @@ async function initializeVoice() {
     return;
   }
   ui.start.disabled = true;
+  ui.uploadAudio.disabled = true;
   await loadSpeakSettings();
   setControlsMode("idle");
   setDuck("idle");
-  if (settings.auto_start) {
+  if (settings.auto_start || pendingAudio) {
     void startSession();
   }
 }

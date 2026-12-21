@@ -368,7 +368,7 @@ func defaultConfig() *Config {
 		Search:               SearchConfig{MaxResults: 10, IncludeSnippet: true, MaxRetries: 3, RetryDelay: 1},
 		Library:              LibraryConfig{Directories: []string{}, Enabled: true},
 		API:                  APIConfig{Host: "127.0.0.1", Port: 8080},
-		DictationAutoConsent: true,
+		DictationAutoConsent: false,
 		Speak:                defaultSpeakConfig(),
 		Tray:                 defaultTrayConfig(),
 		RateLimit:            defaultRateLimitConfig(),

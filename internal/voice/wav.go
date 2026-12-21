@@ -57,7 +57,7 @@ func prepareDictationWAV(ctx context.Context, path string) (string, func(), erro
 	// Add a short lead-in because Chrome can consume samples before the site's
 	// recorder is ready.
 	const trimEdge = "silenceremove=start_periods=1:start_duration=0.1:start_threshold=-50dB"
-	filter := "atrim=duration=298," + trimEdge + ",areverse," + trimEdge + ",areverse,adelay=1200:all=1,apad=pad_dur=0.35"
+	filter := "atrim=duration=298," + trimEdge + ",areverse," + trimEdge + ",areverse,dynaudnorm=f=250:g=15:m=20,adelay=1200:all=1,apad=pad_dur=0.35"
 	return prepareWAV(ctx, path, filter)
 }
 

@@ -137,7 +137,7 @@ func (opener ChromiumOpener) Open(ctx context.Context, address string) (BrowserS
 					const start = () => {
 						if (pill.dataset.state !== 'connected') return;
 						observer.disconnect();
-						void context.resume().then(() => source.start());
+						void context.resume().then(() => source.start(context.currentTime + 0.5));
 					};
 					const observer = new MutationObserver(start);
 					observer.observe(pill, { attributes: true, attributeFilter: ['data-state'] });

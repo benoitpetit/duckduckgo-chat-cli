@@ -128,6 +128,7 @@ These slash commands are typed at the `You:` prompt after the interactive chat s
 | `/notes [show\|add <text>\|clear]` | Manage local notes attached to this session            |
 | `/load [session_id [--full]]` | Restore a saved conversation, optionally with its full transcript |
 | `/speak`              | Start or restore a voice conversation                     |
+| `/dictate [audio-file]` | Transcribe microphone audio or a file into the editable prompt |
 | `/image [idea]`       | Generate an image, with an optional guided prompt flow    |
 | `/coordinate [cancel\|runs\|show <run_id>]` | Coordinate models and browse saved reports |
 
@@ -155,6 +156,8 @@ These slash commands are typed at the `You:` prompt after the interactive chat s
 | `/update [--force]`                  | Check for or install an update                     |
 | `/version`                           | Show version information                           |
 | `/exit`                              | Close the interactive chat                         |
+
+By default, DuckChat handles Duck.ai’s first-use terms and dictation consent when you run `/dictate`. Use `/dictate manual-agree` to turn off automatic consent on this device, `/dictate auto-agree` to restore it, or `/dictate setup` to review the prompts in a browser.
 
 Use `&&` to combine `/file`, `/url`, and `/search` before a prompt. `/library`, `/prompt`, `/image`, `/coordinate`, `/speak`, `/branch`, `/retry`, and `/notes` are standalone commands. `/context` shows measured text and image sizes separately; token counts remain rough estimates. `/sources save` stores local references, not hidden copies of source content. Default panels and labels show short file names rather than local paths; a Markdown conversation export includes source URIs and local session notes. The [user guide](docs/USAGE.md) has examples and more detail about each command.
 

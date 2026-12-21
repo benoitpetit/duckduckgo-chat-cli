@@ -85,7 +85,8 @@ func TestResetConfigurationToDefaultsResetsEveryFieldAndPersists(t *testing.T) {
 	got := *cfg
 	got.LastUpdateTime = time.Time{}
 	want := Config{
-		DefaultModel: string(models.Default()), ExportDir: defaultExportPath(),
+		DictationAutoConsent: true,
+		DefaultModel:         string(models.Default()), ExportDir: defaultExportPath(),
 		Appearance:       AppearanceConfig{Theme: "official", FrameResponses: true, FrameWidthMode: ui.FrameWidthMaximum, FrameMaxWidth: 112, FrameLineWeight: ui.FrameLineSingle},
 		Search:           SearchConfig{MaxResults: 10, IncludeSnippet: true, MaxRetries: 3, RetryDelay: 1},
 		Library:          LibraryConfig{Directories: []string{}, Enabled: true},

@@ -1,7 +1,6 @@
 package voice
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -266,45 +265,6 @@ func terminalDraft(text string) string {
 	}, text)), " ")
 }
 
-func recordDictation(ctx context.Context) (string, func(), error) {
-	dir, err := os.MkdirTemp("", "duckchat-record-")
-	if err != nil {
-		return "", nil, err
-	}
-	cleanup := func() { _ = os.RemoveAll(dir) }
-	wav := filepath.Join(dir, "recording.wav")
-	cmd := exec.CommandContext(ctx, "pw-record", "--rate", "48000", "--channels", "1", "--format", "s16", wav)
-	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
-		cleanup()
-		return "", nil, fmt.Errorf("start microphone recording with PipeWire: %w", err)
-	}
-	fmt.Println("Recording. Press Enter to stop and transcribe.")
-	_, readErr := bufio.NewReader(os.Stdin).ReadString('\n')
-	stopErr := cmd.Process.Signal(os.Interrupt)
-	waitErr := cmd.Wait()
-	if readErr != nil {
-		cleanup()
-		return "", nil, readErr
-	}
-	if ctx.Err() != nil {
-		cleanup()
-		return "", nil, ctx.Err()
-	}
-	// PipeWire can return 1 on SIGINT even after finalizing the WAV.
-	var exitErr *exec.ExitError
-	stoppedByUser := stopErr == nil && errors.As(waitErr, &exitErr) && exitErr.ExitCode() == 1
-	if waitErr != nil && !stoppedByUser {
-		cleanup()
-		return "", nil, fmt.Errorf("record microphone audio: %w", waitErr)
-	}
-	if err := validateRecordedWAV(wav); err != nil {
-		cleanup()
-		return "", nil, fmt.Errorf("record microphone audio: %w", err)
-	}
-	return wav, cleanup, nil
-}
-
 func dictationProfile() (string, error) {
 	configDir, err := os.UserConfigDir()
 	if err != nil {
@@ -327,6 +287,7 @@ func OpenDictationSetup() error {
 	if err != nil {
 		return err
 	}
+	// #nosec G204 -- browser is resolved from allowlisted local Chrome/Chromium paths without a shell.
 	cmd := exec.Command(browser, "--user-data-dir="+profile, "--profile-directory=Default",
 		"--no-first-run", "--no-default-browser-check", dictationURL)
 	if err := cmd.Start(); err != nil {

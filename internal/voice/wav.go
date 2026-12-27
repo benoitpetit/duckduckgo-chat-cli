@@ -11,7 +11,12 @@ import (
 )
 
 func validateRecordedWAV(path string) error {
-	f, err := os.Open(path)
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	f, err := root.Open(filepath.Base(path))
 	if err != nil {
 		return err
 	}
@@ -80,6 +85,7 @@ func prepareWAV(ctx context.Context, path, audioFilter string) (string, func(), 
 	if audioFilter != "" {
 		args = append(args, "-af", audioFilter)
 	}
+	// #nosec G204 -- invokes fixed ffmpeg binary with argv (no shell) and file:-scoped local input.
 	cmd := exec.CommandContext(ctx, "ffmpeg", append(args, result)...)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		cleanup()

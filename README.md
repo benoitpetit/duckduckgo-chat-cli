@@ -157,7 +157,7 @@ These slash commands are typed at the `You:` prompt after the interactive chat s
 | `/version`                           | Show version information                           |
 | `/exit`                              | Close the interactive chat                         |
 
-Use `/dictate setup` to review Duck.ai’s first-use consent prompts in a browser. Dictation uses Chrome or Chromium and FFmpeg; microphone recording supports Linux (PipeWire `pw-record`, ALSA `arecord`, or FFmpeg), Windows (FFmpeg DirectShow), and macOS (FFmpeg AVFoundation). Run `duckchat --dictate audio.wav` for JSON transcription output.
+Use `/dictate setup` to review Duck.ai’s first-use consent prompts in a browser. Dictation uses Chrome or Chromium and FFmpeg; microphone recording supports Linux (PipeWire `pw-record`, ALSA `arecord`, or FFmpeg) and Windows (FFmpeg DirectShow). Run `duckchat --dictate audio.wav` for JSON transcription output.
 
 Use `&&` to combine `/file`, `/url`, and `/search` before a prompt. `/library`, `/prompt`, `/image`, `/coordinate`, `/speak`, `/dictate`, `/branch`, `/retry`, and `/notes` are standalone commands. `/context` shows measured text and image sizes separately; token counts remain rough estimates. `/sources save` stores local references, not hidden copies of source content. Default panels and labels show short file names rather than local paths; a Markdown conversation export includes source URIs and local session notes. The [user guide](docs/USAGE.md) has examples and more detail about each command.
 

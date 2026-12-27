@@ -67,35 +67,6 @@ func TestParseDShowAudioDevicesEmpty(t *testing.T) {
 	}
 }
 
-func TestParseAVFoundationAudioDevices(t *testing.T) {
-	output := `
-[AVFoundation indev @ 0x1] AVFoundation video devices:
-[AVFoundation indev @ 0x1] [0] FaceTime HD Camera
-[AVFoundation indev @ 0x1] AVFoundation audio devices:
-[AVFoundation indev @ 0x1] [0] MacBook Pro Microphone
-[AVFoundation indev @ 0x1] [1] AirPods Pro
-[in#0 @ 0x2] Error opening input: Input/output error
-`
-	devices, sawSection := parseAVFoundationAudioDevices(output)
-	if !sawSection {
-		t.Fatal("expected audio section header to be detected")
-	}
-	want := []string{"MacBook Pro Microphone", "AirPods Pro"}
-	if !reflect.DeepEqual(devices, want) {
-		t.Fatalf("devices = %#v, want %#v", devices, want)
-	}
-
-	emptyOutput := `
-[AVFoundation indev @ 0x1] AVFoundation video devices:
-[AVFoundation indev @ 0x1] [0] FaceTime HD Camera
-[AVFoundation indev @ 0x1] AVFoundation audio devices:
-`
-	devices, sawSection = parseAVFoundationAudioDevices(emptyOutput)
-	if !sawSection || len(devices) != 0 {
-		t.Fatalf("empty devices = %#v, sawSection = %v", devices, sawSection)
-	}
-}
-
 func TestSelectRecorderPlanLinuxFallbacks(t *testing.T) {
 	only := func(allowed ...string) func(string) (string, error) {
 		set := map[string]bool{}
@@ -182,44 +153,10 @@ func TestSelectRecorderPlanWindows(t *testing.T) {
 	}
 }
 
-func TestSelectRecorderPlanMacOS(t *testing.T) {
-	hasFFmpeg := func(string) (string, error) { return "/opt/homebrew/bin/ffmpeg", nil }
-	list := func(format string) (string, error) {
-		if format != "avfoundation" {
-			t.Fatalf("unexpected format %q", format)
-		}
-		return "AVFoundation audio devices:\n[0] MacBook Pro Microphone\n", errors.New("exit status 1")
-	}
-	plan, err := selectRecorderPlan("darwin", "/tmp/a.wav", "", hasFFmpeg, list, nil)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if plan.name != "ffmpeg" || plan.stopMode != stopStdinQ || plan.label != "FFmpeg (AVFoundation)" {
-		t.Fatalf("unexpected plan: %#v", plan)
-	}
-	foundDefault := false
-	for _, arg := range plan.args {
-		if arg == ":default" {
-			foundDefault = true
-			break
-		}
-	}
-	if !foundDefault {
-		t.Fatalf("expected :default in args, got %v", plan.args)
-	}
-
-	// Override index without leading colon gets prefixed.
-	plan, err = selectRecorderPlan("darwin", "/tmp/a.wav", "1", hasFFmpeg, nil, nil)
-	if err != nil || plan.args[6] != ":1" {
-		t.Fatalf("expected :1 input arg, got %#v, err=%v", plan, err)
-	}
-
-	// Empty AVFoundation device section returns helpful permission hint.
-	_, err = selectRecorderPlan("darwin", "/tmp/a.wav", "", hasFFmpeg, func(string) (string, error) {
-		return "AVFoundation audio devices:\n", nil
-	}, nil)
-	if err == nil || !strings.Contains(err.Error(), "Privacy & Security") {
-		t.Fatalf("expected microphone permission hint, got %v", err)
+func TestSelectRecorderPlanUnsupportedOS(t *testing.T) {
+	_, err := selectRecorderPlan("darwin", "/tmp/a.wav", "", nil, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "not supported on darwin") {
+		t.Fatalf("expected unsupported OS error for darwin, got %v", err)
 	}
 }
 

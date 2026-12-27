@@ -42,12 +42,10 @@ const (
 
 const (
 	windowsMicHint = "check Windows Settings > Privacy & security > Microphone and ensure your microphone is connected (or set DUCKCHAT_AUDIO_DEVICE to choose a specific DirectShow device name)"
-	macOSMicHint   = "check System Settings > Privacy & Security > Microphone, allow your terminal app, then fully quit and reopen it (or set DUCKCHAT_AUDIO_DEVICE to choose a specific AVFoundation device index)"
 )
 
 var (
-	dshowQuotedRe       = regexp.MustCompile(`"([^"]+)"`)
-	avfoundationEntryRe = regexp.MustCompile(`\[(\d+)\]\s+(.+)$`)
+	dshowQuotedRe = regexp.MustCompile(`"([^"]+)"`)
 )
 
 type cappedBuffer struct {
@@ -334,35 +332,6 @@ func selectRecorderPlan(
 			hint:     windowsMicHint,
 		}, nil
 
-	case "darwin":
-		if _, err := lookPath("ffmpeg"); err != nil {
-			return recorderPlan{}, errors.New("FFmpeg is required for microphone recording on macOS; install FFmpeg (for example, brew install ffmpeg) and ensure it is on PATH")
-		}
-		input := ":default"
-		displayDevice := ""
-		if deviceOverride != "" {
-			if strings.Contains(deviceOverride, ":") {
-				input = deviceOverride
-			} else {
-				input = ":" + deviceOverride
-			}
-			displayDevice = deviceOverride
-		} else {
-			output, _ := listDevices("avfoundation")
-			devices, sawSection := parseAVFoundationAudioDevices(output)
-			if sawSection && len(devices) == 0 {
-				return recorderPlan{}, fmt.Errorf("no microphone found via AVFoundation. Hint: %s", macOSMicHint)
-			}
-		}
-		return recorderPlan{
-			name:     "ffmpeg",
-			args:     appendWAV([]string{"-hide_banner", "-loglevel", "error", "-f", "avfoundation", "-i", input, "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", "-y"}),
-			stopMode: stopStdinQ,
-			label:    "FFmpeg (AVFoundation)",
-			device:   displayDevice,
-			hint:     macOSMicHint,
-		}, nil
-
 	default:
 		return recorderPlan{}, fmt.Errorf("microphone recording is not supported on %s; pass an audio file instead", goos)
 	}
@@ -375,8 +344,6 @@ func listFFmpegDevices(ctx context.Context, format string) (string, error) {
 	switch format {
 	case "dshow":
 		cmd = exec.CommandContext(listCtx, "ffmpeg", "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy")
-	case "avfoundation":
-		cmd = exec.CommandContext(listCtx, "ffmpeg", "-hide_banner", "-list_devices", "true", "-f", "avfoundation", "-i", "")
 	default:
 		return "", fmt.Errorf("unsupported device discovery format %q", format)
 	}
@@ -443,30 +410,6 @@ func choosePreferredDShowDevice(devices []string) string {
 		return devices[0]
 	}
 	return ""
-}
-
-func parseAVFoundationAudioDevices(output string) ([]string, bool) {
-	var devices []string
-	sawHeader := false
-	inAudio := false
-	for _, rawLine := range strings.Split(output, "\n") {
-		line := strings.TrimSpace(rawLine)
-		if strings.Contains(line, "AVFoundation audio devices:") {
-			sawHeader = true
-			inAudio = true
-			continue
-		}
-		if !inAudio {
-			continue
-		}
-		if strings.Contains(line, "AVFoundation video devices:") || strings.Contains(line, "Error opening input") {
-			break
-		}
-		if match := avfoundationEntryRe.FindStringSubmatch(line); len(match) == 3 {
-			devices = append(devices, strings.TrimSpace(match[2]))
-		}
-	}
-	return devices, sawHeader
 }
 
 func hasPulseAudio() bool {

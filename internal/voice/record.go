@@ -268,19 +268,29 @@ func selectRecorderPlan(
 	switch goos {
 	case "linux":
 		if _, err := lookPath("pw-record"); err == nil {
+			args := []string{"--rate", "48000", "--channels", "1", "--format", "s16"}
+			if deviceOverride != "" {
+				args = append([]string{"--target", deviceOverride}, args...)
+			}
 			return recorderPlan{
 				name:     "pw-record",
-				args:     appendWAV([]string{"--rate", "48000", "--channels", "1", "--format", "s16"}),
+				args:     appendWAV(args),
 				stopMode: stopSIGINT,
 				label:    "PipeWire",
+				device:   deviceOverride,
 			}, nil
 		}
 		if _, err := lookPath("arecord"); err == nil {
+			args := []string{"-q", "-f", "S16_LE", "-r", "48000", "-c", "1", "-t", "wav"}
+			if deviceOverride != "" {
+				args = append([]string{"-D", deviceOverride}, args...)
+			}
 			return recorderPlan{
 				name:     "arecord",
-				args:     appendWAV([]string{"-q", "-f", "S16_LE", "-r", "48000", "-c", "1", "-t", "wav"}),
+				args:     appendWAV(args),
 				stopMode: stopSIGINT,
 				label:    "ALSA",
+				device:   deviceOverride,
 			}, nil
 		}
 		if _, err := lookPath("ffmpeg"); err == nil {

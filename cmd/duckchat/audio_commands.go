@@ -52,19 +52,21 @@ func handleAudioCommand(prompt *prompt.Prompt, input string, cfg *config.Config)
 	if fields[0] == "/speak" && audio == "" {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
 	if fields[0] == "/speak" {
-		file, cleanup, err := voice.PrepareWAV(ctx, audio)
+		prepareCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		file, cleanup, err := voice.PrepareWAV(prepareCtx, audio)
+		cancel()
 		if err != nil {
 			ui.Errorln("%v", err)
 			return true
 		}
 		defer cleanup()
-		runVoiceInProcess(ctx, file)
+		runVoiceInProcess(context.Background(), file)
 		return true
 	}
 
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
 	text, err := voice.Dictate(ctx, audio, cfg.DictationAutoConsent)
 	if err != nil {
 		ui.Errorln("%v", err)

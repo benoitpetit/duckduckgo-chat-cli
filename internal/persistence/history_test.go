@@ -140,7 +140,7 @@ func TestHistoryManagerRejectsUnsafeSessionIDs(t *testing.T) {
 
 func TestSessionMetadataRoundTripAndListSummary(t *testing.T) {
 	manager := NewHistoryManager(t.TempDir())
-	started := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
+	started := time.Now().UTC().Add(-time.Hour)
 	session := &ConversationSession{
 		ID: "session_metadata", StartTime: started, Model: "gpt-5.6-luna",
 		Messages:  []intelligence.Message{{Role: "user", Content: "Explain the release notes"}, {Role: "assistant", Content: "Done"}},

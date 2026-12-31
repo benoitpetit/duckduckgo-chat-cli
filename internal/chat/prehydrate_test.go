@@ -117,6 +117,24 @@ func TestBrowserManagerPrewarmLifecycle(t *testing.T) {
 	}
 }
 
+func TestBrowserManagerCaptureDoesNotPrewarmWithoutOptIn(t *testing.T) {
+	fake := &prewarmableFakeBrowser{prepareReady: make(chan struct{}, 1)}
+	manager := newBrowserManager(func(context.Context) (proofBrowser, error) { return fake, nil })
+
+	if _, err := manager.Capture(context.Background()); err != nil {
+		t.Fatalf("Capture() failed: %v", err)
+	}
+	fake.mu.Lock()
+	prepares := fake.prepares
+	fake.mu.Unlock()
+	if prepares != 0 {
+		t.Fatalf("Capture() started %d prewarms without opt-in, want 0", prepares)
+	}
+	if err := manager.Close(); err != nil {
+		t.Fatalf("Close() failed: %v", err)
+	}
+}
+
 func TestBrowserManagerCloseCancelsInFlightPrewarm(t *testing.T) {
 	started := make(chan struct{}, 1)
 	block := make(chan struct{})
@@ -157,6 +175,12 @@ func TestBrowserManagerCloseInvalidatesPendingPostCapturePrewarm(t *testing.T) {
 		prepareReady: make(chan struct{}, 1),
 	}
 	manager := newBrowserManager(func(context.Context) (proofBrowser, error) { return fake, nil })
+	manager.PrewarmAsync()
+	select {
+	case <-fake.prepareReady:
+	case <-time.After(2 * time.Second):
+		t.Fatal("initial prewarm never completed its prepare call")
+	}
 
 	captureDone := make(chan error, 1)
 	go func() {
@@ -190,7 +214,7 @@ func TestBrowserManagerCloseInvalidatesPendingPostCapturePrewarm(t *testing.T) {
 	}
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
-	if fake.prepares != 0 || fake.closed != 1 {
+	if fake.prepares != 1 || fake.closed != 1 {
 		t.Fatalf("unexpected counts after close race: prepares=%d closed=%d", fake.prepares, fake.closed)
 	}
 }

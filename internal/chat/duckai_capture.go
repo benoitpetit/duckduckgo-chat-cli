@@ -80,28 +80,27 @@ type proofBrowserFactory func(context.Context) (proofBrowser, error)
 // browserManager owns one proof browser and serializes captures so concurrent
 // callers cannot observe one another's browser events or proof headers.
 type browserManager struct {
-	captureGate   chan struct{}
-	factory       proofBrowserFactory
-	browser       proofBrowser
-	prewarmMu     sync.Mutex
-	prewarmCancel context.CancelFunc
-	prewarmEpoch  uint64
+	captureGate    chan struct{}
+	factory        proofBrowserFactory
+	browser        proofBrowser
+	prewarmMu      sync.Mutex
+	prewarmCancel  context.CancelFunc
+	prewarmEpoch   uint64
+	prewarmEnabled bool
 }
 
 func newBrowserManager(factory proofBrowserFactory) *browserManager {
 	return &browserManager{captureGate: make(chan struct{}, 1), factory: factory}
 }
 
-func (m *browserManager) invalidatePrewarm() uint64 {
+func (m *browserManager) invalidatePrewarm() {
 	m.prewarmMu.Lock()
 	cancel := m.prewarmCancel
 	m.prewarmEpoch++
-	epoch := m.prewarmEpoch
 	m.prewarmMu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
-	return epoch
 }
 
 func (m *browserManager) currentPrewarmEpoch() uint64 {
@@ -154,7 +153,11 @@ func (m *browserManager) prewarm(allowFactory bool, epoch uint64) {
 // PrewarmAsync starts Chrome and prepares a fresh Duck.ai tab in the background
 // so the next Capture only has to submit and read the fresh proof header.
 func (m *browserManager) PrewarmAsync() {
-	m.prewarm(true, m.currentPrewarmEpoch())
+	m.prewarmMu.Lock()
+	m.prewarmEnabled = true
+	epoch := m.prewarmEpoch
+	m.prewarmMu.Unlock()
+	m.prewarm(true, epoch)
 }
 
 func (m *browserManager) Capture(ctx context.Context) (*DynamicHeaders, error) {
@@ -200,7 +203,11 @@ func (m *browserManager) Capture(ctx context.Context) (*DynamicHeaders, error) {
 			return nil, fmt.Errorf("Duck.ai proof capture failed: %w; closing browser failed: %v", err, closeErr)
 		}
 	} else if err == nil {
-		_, shouldPrewarm = m.browser.(pagePreparer)
+		m.prewarmMu.Lock()
+		prewarmEnabled := m.prewarmEnabled
+		m.prewarmMu.Unlock()
+		_, supportsPrewarm := m.browser.(pagePreparer)
+		shouldPrewarm = prewarmEnabled && supportsPrewarm
 	}
 	return headers, err
 }

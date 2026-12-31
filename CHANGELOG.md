@@ -2,7 +2,14 @@
 
 This file summarizes the user-facing changes in every published release. Dates are the GitHub publication dates. See each linked release for its downloads and checksums.
 
-## [Unreleased]
+## [1.9.11] - 2026-12-31 ([release](https://github.com/benoitpetit/duckduckgo-chat-cli/releases/tag/v1.9.11))
+
+- Added Claude Haiku 5.5 to the model catalog, API model schema, and documentation.
+- Added the `--reasoning` one-shot option (`fast`, `reasoning`, `low`, `medium`, `high`) with model-specific validation for GPT-6 Luna, non-reasoning models, and `gpt-oss-120b`.
+- Stripped Duck.ai internal citation tokens from streamed responses so terminal and JSON output stay clean.
+- Prewarmed the Duck.ai proof browser tab for interactive sessions, fulfilled the calibration request locally, and skipped non-essential static assets to speed up proof capture.
+
+## [1.9.10] - 2026-12-31 ([release](https://github.com/benoitpetit/duckduckgo-chat-cli/releases/tag/v1.9.10))
 
 - Added terminal dictation from a microphone or saved audio file, including JSON output through `duckchat --dictate` and first-use Duck.ai consent setup.
 - Added saved-audio voice conversations through `/speak <audio-file>` and voice-window upload, with Linux and Windows microphone capture and `DUCKCHAT_AUDIO_DEVICE` selection.

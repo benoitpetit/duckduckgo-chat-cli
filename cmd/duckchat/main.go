@@ -1492,6 +1492,7 @@ func runInteractive() {
 		ui.Warningln("You must accept the terms to use this app. Exiting.")
 		return
 	}
+	chat.PrewarmBrowserAsync()
 	if !interactiveChild {
 		if executable, err := os.Executable(); err != nil {
 			ui.Warningln("Tray service could not start: %v", err)

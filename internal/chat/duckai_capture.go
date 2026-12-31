@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -64,6 +65,10 @@ type siteDataCleaner interface {
 	ClearSiteData(context.Context) error
 }
 
+type pagePreparer interface {
+	Prepare(context.Context) error
+}
+
 type browserPageRequester interface {
 	Request(context.Context, browserrelay.Request) (*http.Response, error)
 }
@@ -75,13 +80,84 @@ type proofBrowserFactory func(context.Context) (proofBrowser, error)
 // browserManager owns one proof browser and serializes captures so concurrent
 // callers cannot observe one another's browser events or proof headers.
 type browserManager struct {
-	captureGate chan struct{}
-	factory     proofBrowserFactory
-	browser     proofBrowser
+	captureGate    chan struct{}
+	factory        proofBrowserFactory
+	browser        proofBrowser
+	prewarmMu      sync.Mutex
+	prewarmCancel  context.CancelFunc
+	prewarmEpoch   uint64
+	prewarmEnabled bool
 }
 
 func newBrowserManager(factory proofBrowserFactory) *browserManager {
 	return &browserManager{captureGate: make(chan struct{}, 1), factory: factory}
+}
+
+func (m *browserManager) invalidatePrewarm() {
+	m.prewarmMu.Lock()
+	cancel := m.prewarmCancel
+	m.prewarmEpoch++
+	m.prewarmMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (m *browserManager) currentPrewarmEpoch() uint64 {
+	m.prewarmMu.Lock()
+	defer m.prewarmMu.Unlock()
+	return m.prewarmEpoch
+}
+
+func (m *browserManager) prewarm(allowFactory bool, epoch uint64) {
+	select {
+	case m.captureGate <- struct{}{}:
+	default:
+		return
+	}
+	m.prewarmMu.Lock()
+	if epoch != m.prewarmEpoch || m.prewarmCancel != nil || (m.browser == nil && !allowFactory) {
+		m.prewarmMu.Unlock()
+		<-m.captureGate
+		return
+	}
+	const prewarmTimeout = 25 * time.Second
+	prepCtx, cancel := context.WithTimeout(context.Background(), prewarmTimeout)
+	m.prewarmCancel = cancel
+	m.prewarmMu.Unlock()
+
+	go func() {
+		defer func() {
+			cancel()
+			m.prewarmMu.Lock()
+			m.prewarmCancel = nil
+			m.prewarmMu.Unlock()
+			<-m.captureGate
+		}()
+		if m.browser == nil {
+			if !allowFactory || prepCtx.Err() != nil {
+				return
+			}
+			browser, err := m.factory(prepCtx)
+			if err != nil || browser == nil {
+				return
+			}
+			m.browser = browser
+		}
+		if preparer, ok := m.browser.(pagePreparer); ok && prepCtx.Err() == nil {
+			_ = preparer.Prepare(prepCtx)
+		}
+	}()
+}
+
+// PrewarmAsync starts Chrome and prepares a fresh Duck.ai tab in the background
+// so the next Capture only has to submit and read the fresh proof header.
+func (m *browserManager) PrewarmAsync() {
+	m.prewarmMu.Lock()
+	m.prewarmEnabled = true
+	epoch := m.prewarmEpoch
+	m.prewarmMu.Unlock()
+	m.prewarm(true, epoch)
 }
 
 func (m *browserManager) Capture(ctx context.Context) (*DynamicHeaders, error) {
@@ -90,9 +166,16 @@ func (m *browserManager) Capture(ctx context.Context) (*DynamicHeaders, error) {
 	}
 	captureCtx, cancelCapture := context.WithTimeout(ctx, duckAIProofCaptureTimeout)
 	defer cancelCapture()
+	var shouldPrewarm bool
+	var prewarmEpoch uint64
 	select {
 	case m.captureGate <- struct{}{}:
-		defer func() { <-m.captureGate }()
+		defer func() {
+			<-m.captureGate
+			if shouldPrewarm {
+				m.prewarm(false, prewarmEpoch)
+			}
+		}()
 	case <-captureCtx.Done():
 		return nil, captureCtx.Err()
 	}
@@ -100,6 +183,7 @@ func (m *browserManager) Capture(ctx context.Context) (*DynamicHeaders, error) {
 	if err := captureCtx.Err(); err != nil {
 		return nil, err
 	}
+	prewarmEpoch = m.currentPrewarmEpoch()
 	if m.browser == nil {
 		browser, err := m.factory(captureCtx)
 		if err != nil {
@@ -118,6 +202,12 @@ func (m *browserManager) Capture(ctx context.Context) (*DynamicHeaders, error) {
 		if closeErr != nil {
 			return nil, fmt.Errorf("Duck.ai proof capture failed: %w; closing browser failed: %v", err, closeErr)
 		}
+	} else if err == nil {
+		m.prewarmMu.Lock()
+		prewarmEnabled := m.prewarmEnabled
+		m.prewarmMu.Unlock()
+		_, supportsPrewarm := m.browser.(pagePreparer)
+		shouldPrewarm = prewarmEnabled && supportsPrewarm
 	}
 	return headers, err
 }
@@ -131,6 +221,7 @@ func (m *browserManager) ClearSiteData(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	m.invalidatePrewarm()
 	select {
 	case m.captureGate <- struct{}{}:
 		defer func() { <-m.captureGate }()
@@ -162,6 +253,7 @@ func (m *browserManager) ClearSiteData(ctx context.Context) error {
 }
 
 func (m *browserManager) Close() error {
+	m.invalidatePrewarm()
 	// Bound the wait so a hung in-flight capture cannot stall process shutdown
 	// for the full capture budget.
 	select {
@@ -205,6 +297,247 @@ type chromedpProofBrowser struct {
 	cancelAllocator context.CancelFunc
 	targetCtx       context.Context
 	cancelTarget    context.CancelFunc
+	pageInitialized bool
+	pageLoaded      bool
+	pagePrepared    bool
+}
+
+const (
+	duckAISetPromptJS = `(function() {
+  const ta = document.querySelector('textarea[name="user-prompt"]');
+  if (!ta) return 'missing textarea';
+  const setter = Object.getOwnPropertyDescriptor(
+    window.HTMLTextAreaElement.prototype, 'value').set;
+  setter.call(ta, 'duckduckgo-chat-cli-' + Date.now());
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+  return 'ok';
+})()`
+	duckAIClickPromptJS = `(function() {
+  const button = document.querySelector('button[type="submit"]');
+  if (!button || button.disabled) return 'submit unavailable';
+  button.click();
+  return 'clicked';
+})()`
+	duckAIPageReadyJS = `(function() {
+  if (document.querySelector('` + duckAIUsageLimitReachedSelector + `')) return 'usage-limited';
+  const body = (document.body?.innerText || '').toLowerCase();
+  if (body.includes('too many requests') || body.includes('trop de requêtes') || body.includes('trop de requetes') || body.includes('err_rate_limit')) return 'rate-limited';
+  const textarea = document.querySelector('textarea[name="user-prompt"]');
+  return textarea && textarea.getClientRects().length ? 'ready' : '';
+})()`
+	duckAISubmitStateJS = `(function() {
+  if (document.querySelector('` + duckAIUsageLimitReachedSelector + `')) return 'usage-limited';
+  const body = (document.body?.innerText || '').toLowerCase();
+  if (body.includes('too many requests') || body.includes('trop de requêtes') || body.includes('trop de requetes') || body.includes('err_rate_limit')) return 'rate-limited';
+  const ta = document.querySelector('textarea[name="user-prompt"]');
+  if (ta && !ta.value) {
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLTextAreaElement.prototype, 'value').set;
+    setter.call(ta, 'duckduckgo-chat-cli-' + Date.now());
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  const button = document.querySelector('button[type="submit"]');
+  return button && !button.disabled ? 'ready' : '';
+})()`
+	duckAIClickNewChatJS = `(function() {
+  const nodes = Array.from(document.querySelectorAll('a, button'));
+  const target = nodes.find(el => {
+    const label = ((el.getAttribute('aria-label') || '') + ' ' + (el.textContent || '')).trim().toLowerCase();
+    return label === 'new chat' || label.startsWith('new chat ');
+  });
+  if (target) { target.click(); return 'clicked'; }
+  return 'missing';
+})()`
+)
+
+func (b *chromedpProofBrowser) initPage(ctx context.Context, t *chromedp.Target) error {
+	if b.pageInitialized {
+		return nil
+	}
+	if _, err := cdp.Call(ctx, t, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+		Source: `Object.defineProperty(navigator, 'webdriver', { get: () => undefined });`,
+	}); err != nil {
+		return err
+	}
+	res, err := cdp.Call(ctx, t, cdpbrowser.GetVersion, cdp.Empty{})
+	if err != nil {
+		return err
+	}
+	// Duck.ai rejects the HeadlessChrome token even when its own page
+	// generated the proof. Keep the installed browser version intact.
+	if _, err := cdp.Call(ctx, t, emulation.SetUserAgentOverride, emulation.SetUserAgentOverrideParams{
+		UserAgent: normalBrowserUserAgent(res.UserAgent),
+	}); err != nil {
+		return err
+	}
+	if _, err := cdp.Call(ctx, t, network.Enable, network.EnableParams{}); err != nil {
+		return err
+	}
+	// Skip heavy static images/fonts/video that aren't needed for proof generation.
+	_, _ = cdp.Call(ctx, t, network.SetBlockedURLs, network.SetBlockedURLsParams{
+		URLPatterns: []*network.BlockPattern{
+			{URLPattern: "*://*/*.png", Block: true},
+			{URLPattern: "*://*/*.jpg", Block: true},
+			{URLPattern: "*://*/*.jpeg", Block: true},
+			{URLPattern: "*://*/*.webp", Block: true},
+			{URLPattern: "*://*/*.gif", Block: true},
+			{URLPattern: "*://*/*.woff", Block: true},
+			{URLPattern: "*://*/*.woff2", Block: true},
+			{URLPattern: "*://*/*.ttf", Block: true},
+			{URLPattern: "*://*/*.mp4", Block: true},
+			{URLPattern: "*://*/*.webm", Block: true},
+		},
+	})
+	if _, err := cdp.Call(ctx, t, fetch.Enable, fetch.EnableParams{
+		Patterns: []*fetch.RequestPattern{{
+			URLPattern:   "*duckchat/v1/chat*",
+			RequestStage: fetch.RequestStageRequest,
+		}},
+	}); err != nil {
+		return err
+	}
+	b.pageInitialized = true
+	return nil
+}
+
+func (b *chromedpProofBrowser) hydrateFreshPage(ctx context.Context, tryNewChat bool, logPhase func(string)) (bool, error) {
+	if tryNewChat && b.pageLoaded {
+		clicked, _ := chromedp.Evaluate[string](duckAIClickNewChatJS)(ctx, chromedp.FromContext(ctx).Target)
+		if clicked == "clicked" {
+			// Give React a beat to commit the New Chat transition before polling so
+			// we do not fill the outgoing textarea and watch it unmount.
+			select {
+			case <-time.After(80 * time.Millisecond):
+			case <-ctx.Done():
+				return false, ctx.Err()
+			}
+			t := chromedp.FromContext(ctx).Target
+			quickCtx, quickCancel := context.WithTimeout(ctx, 1000*time.Millisecond)
+			v, qErr := chromedp.Poll[string](duckAIPageReadyJS, chromedp.WithPollingInterval(40*time.Millisecond))(quickCtx, t)
+			quickCancel()
+			if qErr == nil && v == "ready" {
+				_, _ = chromedp.Evaluate[string](duckAISetPromptJS)(ctx, t)
+				subCtx, subCancel := context.WithTimeout(ctx, 1200*time.Millisecond)
+				sv, sErr := chromedp.Poll[string](duckAISubmitStateJS, chromedp.WithPollingInterval(40*time.Millisecond))(subCtx, t)
+				subCancel()
+				if sErr == nil && sv == "ready" {
+					logPhase("reuse_ready")
+					return true, nil
+				}
+			}
+		}
+		b.pageLoaded = false
+		b.pagePrepared = false
+	}
+
+	err := chromedp.Do(ctx,
+		chromedp.Navigate("https://duck.ai/"),
+		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+			logPhase("navigate")
+			v, err := chromedp.Poll[string](duckAIPageReadyJS, chromedp.WithPollingInterval(50*time.Millisecond))(ctx, t)
+			if err != nil {
+				return err
+			}
+			switch v {
+			case "usage-limited":
+				return &RateLimitError{Code: "ERR_USER_LIMIT"}
+			case "rate-limited":
+				return &RateLimitError{Code: "ERR_RATE_LIMIT"}
+			}
+			b.pageLoaded = true
+			logPhase("page_ready")
+			return nil
+		}),
+		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+			_, err := chromedp.Evaluate[string](duckAISetPromptJS)(ctx, t)
+			return err
+		}),
+		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+			subCtx, subCancel := context.WithTimeout(ctx, 10*time.Second)
+			v, err := chromedp.Poll[string](duckAISubmitStateJS, chromedp.WithPollingInterval(40*time.Millisecond))(subCtx, t)
+			subCancel()
+			if err != nil {
+				return err
+			}
+			switch v {
+			case "usage-limited":
+				return &RateLimitError{Code: "ERR_USER_LIMIT"}
+			case "rate-limited":
+				return &RateLimitError{Code: "ERR_RATE_LIMIT"}
+			}
+			logPhase("submit_ready")
+			return nil
+		}),
+	)
+	if err != nil {
+		b.pageLoaded = false
+		b.pagePrepared = false
+		return false, err
+	}
+	return false, nil
+}
+
+// Prepare loads (or cleanly resets) the Duck.ai tab in the background so the
+// next Capture skips navigation and React hydration on the critical path.
+func (b *chromedpProofBrowser) Prepare(parent context.Context) error {
+	if b.browserCtx == nil {
+		return fmt.Errorf("Duck.ai browser is closed")
+	}
+	if parent == nil {
+		parent = context.Background()
+	}
+	if err := parent.Err(); err != nil {
+		return err
+	}
+	if err := b.ensureTarget(parent); err != nil {
+		return err
+	}
+	ctx, cleanup := proofCaptureContext(b.targetCtx, parent)
+	defer cleanup()
+	profile := os.Getenv("DUCKCHAT_PROFILE") == "1"
+	tStart := time.Now()
+	logPhase := func(name string) {
+		if profile {
+			fmt.Fprintf(os.Stderr, "[duckchat-profile] prewarm_%s=%dms\n", name, time.Since(tStart).Milliseconds())
+		}
+	}
+	if err := chromedp.Do(ctx, chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+		wasInit := b.pageInitialized
+		if err := b.initPage(ctx, t); err != nil {
+			return err
+		}
+		if !wasInit {
+			logPhase("cdp_init")
+		}
+		return nil
+	})); err != nil {
+		return err
+	}
+	if b.pagePrepared {
+		ok := false
+		_ = chromedp.Do(ctx, chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+			checkCtx, checkCancel := context.WithTimeout(ctx, 400*time.Millisecond)
+			defer checkCancel()
+			v, err := chromedp.Poll[string](duckAISubmitStateJS, chromedp.WithPollingInterval(40*time.Millisecond))(checkCtx, t)
+			if err == nil && v == "ready" {
+				ok = true
+			}
+			return nil
+		}))
+		if ok {
+			return nil
+		}
+		b.pagePrepared = false
+	}
+	if err := chromedp.Do(ctx, chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+		_, err := b.hydrateFreshPage(ctx, true, logPhase)
+		return err
+	})); err != nil {
+		return err
+	}
+	b.pagePrepared = true
+	logPhase("done")
+	return nil
 }
 
 // chromedp starts the target event loop with the context used by its first
@@ -246,6 +579,8 @@ func (b *chromedpProofBrowser) ClearSiteData(parent context.Context) error {
 	defer cleanup()
 	// Leave the Duck.ai page before deleting its storage, just as a browser
 	// reload after "Clear site data" starts without the old page state.
+	b.pageLoaded = false
+	b.pagePrepared = false
 	if b.targetCtx != nil {
 		targetCtx, targetCleanup := proofCaptureContext(b.targetCtx, resetParent)
 		if err := chromedp.Do(targetCtx, chromedp.Navigate("about:blank")); err != nil {
@@ -278,6 +613,9 @@ func (b *chromedpProofBrowser) Close() error {
 		b.cancelTarget()
 	}
 	b.targetCtx, b.cancelTarget = nil, nil
+	b.pageInitialized = false
+	b.pageLoaded = false
+	b.pagePrepared = false
 	b.browserCtx = nil
 	b.cancelBrowser, b.cancelAllocator = nil, nil
 
@@ -404,18 +742,23 @@ func (b *chromedpProofBrowser) Capture(parent context.Context) (*DynamicHeaders,
 				headers := headersFromCDP(paused.Request.Headers)
 				// CDP commands issued directly on the event loop can deadlock
 				// the tab, so run them in a goroutine.
+				// Fulfill locally with an empty SSE [DONE] so Duck.ai's UI
+				// settles cleanly without consuming quota or breaking state.
 				go func() {
-					_, err := cdp.Call(ctx, target, fetch.FailRequest, fetch.FailRequestParams{
-						RequestID:   paused.RequestID,
-						ErrorReason: network.ErrorReasonAborted,
+					_, err := cdp.Call(ctx, target, fetch.FulfillRequest, fetch.FulfillRequestParams{
+						RequestID:    paused.RequestID,
+						ResponseCode: 200,
+						ResponseHeaders: []*fetch.HeaderEntry{
+							{Name: "Content-Type", Value: "text/event-stream; charset=utf-8"},
+							{Name: "Cache-Control", Value: "no-store"},
+						},
+						Body: []byte("data: [DONE]\n\n"),
 					})
 					select {
 					case captured <- captureResult{headers: headers, err: err}:
 					case <-ctx.Done():
 					}
 				}()
-				// The calibration request exists only to make Duck.ai compute
-				// the proof. Abort it before it consumes quota or a chat turn.
 				continue
 			}
 			go func() {
@@ -426,117 +769,83 @@ func (b *chromedpProofBrowser) Capture(parent context.Context) (*DynamicHeaders,
 		}
 	}()
 
-	setPrompt := `(function() {
-  const ta = document.querySelector('textarea[name="user-prompt"]');
-  if (!ta) return 'missing textarea';
-  const setter = Object.getOwnPropertyDescriptor(
-    window.HTMLTextAreaElement.prototype, 'value').set;
-  setter.call(ta, 'duckduckgo-chat-cli-' + Date.now());
-  ta.dispatchEvent(new Event('input', { bubbles: true }));
-  return 'ok';
-})()`
-	clickPrompt := `(function() {
-  const button = document.querySelector('button[type="submit"]');
-  if (!button || button.disabled) return 'submit unavailable';
-  button.click();
-  return 'clicked';
-})()`
-
-	const pageReady = `(function() {
-  if (document.querySelector('` + duckAIUsageLimitReachedSelector + `')) return 'usage-limited';
-  const body = (document.body?.innerText || '').toLowerCase();
-  if (body.includes('too many requests') || body.includes('trop de requêtes') || body.includes('trop de requetes') || body.includes('err_rate_limit')) return 'rate-limited';
-  const textarea = document.querySelector('textarea[name="user-prompt"]');
-  return textarea && textarea.getClientRects().length ? 'ready' : '';
-})()`
-	const submitState = `(function() {
-  if (document.querySelector('` + duckAIUsageLimitReachedSelector + `')) return 'usage-limited';
-  const body = (document.body?.innerText || '').toLowerCase();
-  if (body.includes('too many requests') || body.includes('trop de requêtes') || body.includes('trop de requetes') || body.includes('err_rate_limit')) return 'rate-limited';
-  const button = document.querySelector('button[type="submit"]');
-  return button && !button.disabled ? 'ready' : '';
-})()`
-	var state string
-	err := chromedp.Do(ctx,
-		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
-			_, err := cdp.Call(ctx, t, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
-				Source: `Object.defineProperty(navigator, 'webdriver', { get: () => undefined });`,
-			})
+	profile := os.Getenv("DUCKCHAT_PROFILE") == "1"
+	tStart := time.Now()
+	logPhase := func(name string) {
+		if profile {
+			fmt.Fprintf(os.Stderr, "[duckchat-profile] %s=%dms\n", name, time.Since(tStart).Milliseconds())
+		}
+	}
+	usedPrepared := false
+	err := chromedp.Do(ctx, chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+		wasInit := b.pageInitialized
+		if err := b.initPage(ctx, t); err != nil {
 			return err
-		}),
-		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
-			res, err := cdp.Call(ctx, t, cdpbrowser.GetVersion, cdp.Empty{})
-			if err != nil {
-				return err
+		}
+		if !wasInit {
+			logPhase("cdp_init")
+		}
+		tryNewChat := true
+		if b.pagePrepared {
+			b.pagePrepared = false
+			if setRes, err := chromedp.Evaluate[string](duckAISetPromptJS)(ctx, t); err == nil && setRes == "ok" {
+				subCtx, subCancel := context.WithTimeout(ctx, 700*time.Millisecond)
+				sv, sErr := chromedp.Poll[string](duckAISubmitStateJS, chromedp.WithPollingInterval(30*time.Millisecond))(subCtx, t)
+				subCancel()
+				if sErr == nil {
+					switch sv {
+					case "usage-limited":
+						return &RateLimitError{Code: "ERR_USER_LIMIT"}
+					case "rate-limited":
+						return &RateLimitError{Code: "ERR_RATE_LIMIT"}
+					case "ready":
+						if clickRes, cErr := chromedp.Evaluate[string](duckAIClickPromptJS)(ctx, t); cErr == nil && clickRes == "clicked" {
+							usedPrepared = true
+							logPhase("prepared_clicked")
+							return nil
+						}
+					}
+				}
 			}
-			// Duck.ai rejects the HeadlessChrome token even when its own page
-			// generated the proof. Keep the installed browser version intact.
-			_, err = cdp.Call(ctx, t, emulation.SetUserAgentOverride, emulation.SetUserAgentOverrideParams{
-				UserAgent: normalBrowserUserAgent(res.UserAgent),
-			})
+			tryNewChat = false
+			b.pageLoaded = false
+			logPhase("prepared_fallback")
+		}
+		if _, err := b.hydrateFreshPage(ctx, tryNewChat, logPhase); err != nil {
 			return err
-		}),
-		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
-			_, err := cdp.Call(ctx, t, network.Enable, network.EnableParams{})
+		}
+		clickRes, err := chromedp.Evaluate[string](duckAIClickPromptJS)(ctx, t)
+		if err != nil {
 			return err
-		}),
-		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
-			_, err := cdp.Call(ctx, t, fetch.Enable, fetch.EnableParams{
-				Patterns: []*fetch.RequestPattern{{
-					URLPattern:   "*duckchat/v1/chat*",
-					RequestStage: fetch.RequestStageRequest,
-				}},
-			})
-			return err
-		}),
-		chromedp.Navigate("https://duck.ai/"),
-		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
-			v, err := chromedp.Poll[string](pageReady, chromedp.WithPollingInterval(100*time.Millisecond))(ctx, t)
+		}
+		if clickRes != "clicked" {
+			return fmt.Errorf("submit button unavailable after page ready")
+		}
+		logPhase("clicked")
+		return nil
+	}))
+	if err != nil && usedPrepared {
+		b.pageLoaded = false
+		b.pagePrepared = false
+		logPhase("prepared_fallback_reload")
+		err = chromedp.Do(ctx, chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+			if _, err := b.hydrateFreshPage(ctx, false, logPhase); err != nil {
+				return err
+			}
+			clickRes, err := chromedp.Evaluate[string](duckAIClickPromptJS)(ctx, t)
 			if err != nil {
 				return err
 			}
-			state = v
-			switch state {
-			case "usage-limited":
-				return &RateLimitError{Code: "ERR_USER_LIMIT"}
-			case "rate-limited":
-				return &RateLimitError{Code: "ERR_RATE_LIMIT"}
+			if clickRes != "clicked" {
+				return fmt.Errorf("submit button unavailable after reload")
 			}
+			logPhase("clicked")
 			return nil
-		}),
-		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
-			_, err := chromedp.Evaluate[string](setPrompt)(ctx, t)
-			if err != nil {
-				return err
-			}
-			return nil
-		}),
-		// Poll the first submit button only. chromedp.WaitEnabled applies its
-		// check to every matched node, so a page that also renders a hidden or
-		// permanently disabled submit variant would never satisfy it.
-		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
-			v, err := chromedp.Poll[string](submitState, chromedp.WithPollingInterval(100*time.Millisecond))(ctx, t)
-			if err != nil {
-				return err
-			}
-			state = v
-			switch state {
-			case "usage-limited":
-				return &RateLimitError{Code: "ERR_USER_LIMIT"}
-			case "rate-limited":
-				return &RateLimitError{Code: "ERR_RATE_LIMIT"}
-			}
-			return nil
-		}),
-		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
-			_, err := chromedp.Evaluate[string](clickPrompt)(ctx, t)
-			if err != nil {
-				return err
-			}
-			return nil
-		}),
-	)
+		}))
+	}
 	if err != nil {
+		b.pageLoaded = false
+		b.pagePrepared = false
 		return nil, fmt.Errorf("Duck.ai browser bootstrap failed: %w", err)
 	}
 
@@ -549,6 +858,7 @@ func (b *chromedpProofBrowser) Capture(parent context.Context) (*DynamicHeaders,
 				return nil, fmt.Errorf("abort Duck.ai proof calibration request: %w", result.err)
 			}
 			headers := result.headers
+			logPhase("proof_captured")
 			if headers.VqdHash1 == "" {
 				return nil, fmt.Errorf("Duck.ai browser request had no X-Vqd-Hash-1 proof")
 			}
@@ -746,6 +1056,12 @@ func normalBrowserUserAgent(userAgent string) string {
 
 func ShutdownBrowser() error {
 	return sharedDuckAIBrowser.Close()
+}
+
+// PrewarmBrowserAsync boots the shared headless browser and prepares a fresh
+// Duck.ai tab in the background so even the first prompt skips page hydration.
+func PrewarmBrowserAsync() {
+	sharedDuckAIBrowser.PrewarmAsync()
 }
 
 func headersFromCDP(raw network.Headers) *DynamicHeaders {

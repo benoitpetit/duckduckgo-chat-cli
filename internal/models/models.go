@@ -36,23 +36,25 @@ type Definition struct {
 }
 
 const (
-	GPT6Luna     Model = "gpt-6-luna"
-	GPT5Luna     Model = "gpt-5.6-luna"
-	GPT54Nano    Model = "gpt-5.4-nano"
-	GPT54Mini    Model = "gpt-5.4-mini"
-	ClaudeHaiku  Model = "claude-haiku-4-5"
-	MistralSmall Model = "mistral-small-2603"
-	GPTOSS120B   Model = "tinfoil/gpt-oss-120b"
-	Gemma431B    Model = "tinfoil/gemma4-31b"
+	GPT6Luna      Model = "gpt-6-luna"
+	GPT5Luna      Model = "gpt-5.6-luna"
+	GPT54Nano     Model = "gpt-5.4-nano"
+	GPT54Mini     Model = "gpt-5.4-mini"
+	ClaudeHaiku   Model = "claude-haiku-4-5"
+	ClaudeHaiku55 Model = "claude-haiku-5-5"
+	MistralSmall  Model = "mistral-small-2603"
+	GPTOSS120B    Model = "tinfoil/gpt-oss-120b"
+	Gemma431B     Model = "tinfoil/gemma4-31b"
 
-	GPT6LunaAlias     ModelAlias = "gpt-6-luna"
-	GPT5LunaAlias     ModelAlias = "gpt-5.6-luna"
-	GPT54NanoAlias    ModelAlias = "gpt-5.4-nano"
-	GPT54MiniAlias    ModelAlias = "gpt-5.4-mini"
-	ClaudeHaikuAlias  ModelAlias = "claude-haiku-4-5"
-	MistralSmallAlias ModelAlias = "mistral-small-4"
-	GPTOSS120BAlias   ModelAlias = "gpt-oss-120b"
-	Gemma431BAlias    ModelAlias = "gemma-4-31b"
+	GPT6LunaAlias      ModelAlias = "gpt-6-luna"
+	GPT5LunaAlias      ModelAlias = "gpt-5.6-luna"
+	GPT54NanoAlias     ModelAlias = "gpt-5.4-nano"
+	GPT54MiniAlias     ModelAlias = "gpt-5.4-mini"
+	ClaudeHaikuAlias   ModelAlias = "claude-haiku-4-5"
+	ClaudeHaiku55Alias ModelAlias = "claude-haiku-5-5"
+	MistralSmallAlias  ModelAlias = "mistral-small-4"
+	GPTOSS120BAlias    ModelAlias = "gpt-oss-120b"
+	Gemma431BAlias     ModelAlias = "gemma-4-31b"
 )
 
 var modelDefinitions = []Definition{
@@ -60,6 +62,7 @@ var modelDefinitions = []Definition{
 	{ID: GPT5Luna, Alias: GPT5LunaAlias, Name: "GPT-5.6 Luna", Description: "Previous Luna model"},
 	{ID: GPT54Nano, Alias: GPT54NanoAlias, Name: "GPT-5.4 Nano", Description: "Fast, lightweight model for everyday tasks"},
 	{ID: GPT54Mini, Alias: GPT54MiniAlias, Name: "GPT-5.4 Mini", Description: "Fast general-purpose model"},
+	{ID: ClaudeHaiku55, Alias: ClaudeHaiku55Alias, Name: "Claude Haiku 5.5", Description: "Anthropic's current fast conversational model"},
 	{ID: ClaudeHaiku, Alias: ClaudeHaikuAlias, Name: "Claude Haiku 4.5", Description: "Anthropic's fast conversational model"},
 	{ID: MistralSmall, Alias: MistralSmallAlias, Name: "Mistral Small 4", Description: "Mistral's efficient general-purpose model"},
 	{ID: GPTOSS120B, Alias: GPTOSS120BAlias, Name: "GPT OSS 120B", Description: "Open-weight reasoning model"},
@@ -113,7 +116,17 @@ func DisplayName(model Model) string {
 // differ from the underlying provider model.
 func SupportsImageInput(model Model) bool {
 	switch model {
-	case GPT6Luna, GPT5Luna, GPT54Nano, GPT54Mini, ClaudeHaiku:
+	case GPT6Luna, GPT5Luna, GPT54Nano, GPT54Mini, ClaudeHaiku55, ClaudeHaiku:
+		return true
+	default:
+		return false
+	}
+}
+
+// SupportsReasoning reports whether Duck.ai exposes the Fast/Reasoning toggle for this model.
+func SupportsReasoning(model Model) bool {
+	switch model {
+	case GPT6Luna, GPT5Luna, GPT54Mini, ClaudeHaiku55, ClaudeHaiku, Gemma431B:
 		return true
 	default:
 		return false

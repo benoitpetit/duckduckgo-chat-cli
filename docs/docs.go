@@ -607,6 +607,20 @@ const docTemplate = `{
             "properties": {
                 "model": {
                     "type": "string",
+                    "enum": [
+                        "gpt-6-luna",
+                        "gpt-5.6-luna",
+                        "gpt-5.4-nano",
+                        "gpt-5.4-mini",
+                        "claude-haiku-5-5",
+                        "claude-haiku-4-5",
+                        "mistral-small-4",
+                        "mistral-small-2603",
+                        "gpt-oss-120b",
+                        "tinfoil/gpt-oss-120b",
+                        "gemma-4-31b",
+                        "tinfoil/gemma4-31b"
+                    ],
                     "example": "gpt-6-luna"
                 }
             }
@@ -649,7 +663,7 @@ const docTemplate = `{
                 },
                 "total_models": {
                     "type": "integer",
-                    "example": 8
+                    "example": 9
                 }
             }
         }

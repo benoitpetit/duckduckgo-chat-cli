@@ -73,15 +73,18 @@ The examples below use `duckchat` as the executable name. If you keep the releas
 
 ### Command-line options (when launching)
 
-These flags are passed to `duckchat` when you launch it from the terminal. Use `--help` or `--version` without opening an interactive chat. Send a single prompt with `--prompt`; choose a model with `--model`, or use `--json` for machine-readable output. Pass `-` to read a prompt from standard input. Add repeatable `--file`, `--url`, and `--search` options to give that prompt context:
+These flags are passed to `duckchat` when you launch it from the terminal. Use `--help` or `--version` without opening an interactive chat. Send a single prompt with `--prompt`; choose a model with `--model`, set its reasoning mode with `--reasoning`, or use `--json` for machine-readable output. Pass `-` to read a prompt from standard input. Add repeatable `--file`, `--url`, and `--search` options to give that prompt context:
 
 ```sh
 duckchat --help
 duckchat --prompt "Explain the Go memory model" --model gpt-6-luna
+duckchat --prompt "Compare these approaches" --reasoning reasoning
 duckchat --prompt "Summarize this input" --json
 printf 'Summarize this input' | duckchat --prompt -
 duckchat --prompt "Compare these sources" --file report.pdf --file chart.png --url https://example.com --search "latest release notes"
 ```
+
+`--reasoning` accepts `fast`, `reasoning`, `low`, `medium`, or `high`, depending on the model. GPT-6 Luna accepts only `fast`, `reasoning`, or `low`; the CLI rejects `medium` and `high` for that model. Models without a reasoning mode (`gpt-5.4-nano`, `mistral-small-2603`) accept only `fast`. `gpt-oss-120b` always uses low reasoning and accepts only `reasoning` or `low`. Invalid combinations are rejected before sending a request.
 
 <img src="docs/images/cli-options-help.png" alt="The standard duckchat --help output with launch options and common interactive commands" width="520">
 
@@ -185,6 +188,7 @@ Choose a model with `/model`, or pass its ID with `--model` in one-shot mode. Du
 | GPT-5.6 Luna     | `gpt-5.6-luna`         |
 | GPT-5.4 Nano     | `gpt-5.4-nano`         |
 | GPT-5.4 Mini     | `gpt-5.4-mini`         |
+| Claude Haiku 5.5 | `claude-haiku-5-5`     |
 | Claude Haiku 4.5 | `claude-haiku-4-5`     |
 | Mistral Small 4  | `mistral-small-2603`   |
 | GPT OSS 120B     | `tinfoil/gpt-oss-120b` |

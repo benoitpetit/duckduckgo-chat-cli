@@ -20,7 +20,7 @@ type ChatRequest struct {
 // ModelChangeRequest represents a model change request
 // @Description Model change request payload
 type ModelChangeRequest struct {
-	Model string `json:"model" binding:"required" example:"gpt-6-luna" enum:"gpt-6-luna,gpt-5.6-luna,gpt-5.4-nano,gpt-5.4-mini,claude-haiku-4-5,mistral-small-4,mistral-small-2603,gpt-oss-120b,tinfoil/gpt-oss-120b,gemma-4-31b,tinfoil/gemma4-31b"`
+	Model string `json:"model" binding:"required" example:"gpt-6-luna" enums:"gpt-6-luna,gpt-5.6-luna,gpt-5.4-nano,gpt-5.4-mini,claude-haiku-5-5,claude-haiku-4-5,mistral-small-4,mistral-small-2603,gpt-oss-120b,tinfoil/gpt-oss-120b,gemma-4-31b,tinfoil/gemma4-31b"`
 } // @name ModelChangeRequest
 
 // API Response Types
@@ -84,7 +84,7 @@ type ModelInfo struct {
 type ModelsResponse struct {
 	Models       []ModelInfo `json:"models"`
 	CurrentModel string      `json:"current_model" example:"gpt-6-luna"`
-	TotalModels  int         `json:"total_models" example:"8"`
+	TotalModels  int         `json:"total_models" example:"9"`
 } // @name ModelsResponse
 
 // APIError represents API error details

@@ -10,19 +10,20 @@ Chrome or Chromium is required for Duck.ai chat and voice. Version 115 or newer 
 
 ### One-shot prompts
 
-Use `--prompt` to send one message and exit. Add `--model` to choose a model, and `--json` to write the result as JSON. Pass `-` as the prompt value to read from standard input. Add `--file`, `--url`, or `--search` one or more times to prepare context for the prompt.
+Use `--prompt` to send one message and exit. Add `--model` to choose a model, `--reasoning` to select fast or reasoning mode, and `--json` to write the result as JSON. Pass `-` as the prompt value to read from standard input. Add `--file`, `--url`, or `--search` one or more times to prepare context for the prompt.
 
 ```sh
 duckchat --help
 duckchat --version
 duckchat --prompt "Explain the Go memory model"
 duckchat --prompt "Explain the Go memory model" --model gpt-6-luna
+duckchat --prompt "Compare these approaches" --reasoning reasoning
 duckchat --prompt "Summarize this input" --json
 printf 'Summarize this input' | duckchat --prompt -
 duckchat --prompt "Compare these sources" --file report.pdf --file chart.png --url https://example.com --search "latest release notes"
 ```
 
-Context flags require `--prompt`; they also work with `--prompt -`. Sources are loaded in a stable order regardless of how the options are interleaved: all files first, then URLs, then searches. `--file` accepts supported text files, PDFs, and PNG/JPEG/WebP images. The combined text context limit is 2 MiB, and each image keeps its existing 10 MiB file limit. Invalid options are rejected before chat browser setup.
+`--reasoning` accepts `fast`, `reasoning`, `low`, `medium`, or `high`, depending on the model. Duck.ai currently accepts only `fast`, `reasoning`, or `low` for GPT-6 Luna, so the CLI rejects `medium` and `high` for that model before sending a request. Models without a reasoning mode (`gpt-5.4-nano`, `mistral-small-2603`) accept only `fast`. `gpt-oss-120b` always uses low reasoning and accepts only `reasoning` or `low`. Context flags require `--prompt`; they also work with `--prompt -`. Sources are loaded in a stable order regardless of how the options are interleaved: all files first, then URLs, then searches. `--file` accepts supported text files, PDFs, and PNG/JPEG/WebP images. The combined text context limit is 2 MiB, and each image keeps its existing 10 MiB file limit. Invalid options are rejected before chat browser setup.
 
 The first interactive run must accept the terms before one-shot prompts can run without a terminal. One-shot mode does not start the tray service, dashboard, API, or startup update check. Its response goes to standard output. Status and error messages go to standard error. JSON mode writes a single response or error object to standard output.
 
@@ -153,6 +154,7 @@ Choose a model with `/model`, or pass its ID with `--model` in one-shot mode. Mo
 | GPT-5.6 Luna | `gpt-5.6-luna` |
 | GPT-5.4 Nano | `gpt-5.4-nano` |
 | GPT-5.4 Mini | `gpt-5.4-mini` |
+| Claude Haiku 5.5 | `claude-haiku-5-5` |
 | Claude Haiku 4.5 | `claude-haiku-4-5` |
 | Mistral Small 4 | `mistral-small-2603` |
 | GPT OSS 120B | `tinfoil/gpt-oss-120b` |

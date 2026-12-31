@@ -342,6 +342,82 @@ func TestParseCLIOptionsRejectsInvalidOneShotContext(t *testing.T) {
 	}
 }
 
+func TestParseCLIOptionsValidatesReasoning(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "unknown value", args: []string{"--prompt", "hello", "--reasoning", "meduim"}, want: "invalid --reasoning"},
+		{name: "empty value", args: []string{"--prompt", "hello", "--reasoning="}, want: "invalid --reasoning"},
+		{name: "requires prompt", args: []string{"--reasoning", "fast"}, want: "--prompt"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := parseCLIOptions(test.args)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("parseCLIOptions() error = %v, want %q", err, test.want)
+			}
+		})
+	}
+	for _, value := range []string{"fast", "reasoning", "low", "medium", "high"} {
+		t.Run("accepts "+value, func(t *testing.T) {
+			options, err := parseCLIOptions([]string{"--prompt", "hello", "--reasoning", value})
+			if err != nil || options.reasoning != value || !options.reasoningSet {
+				t.Fatalf("parseCLIOptions() = %#v, %v; want reasoning %q", options, err, value)
+			}
+		})
+	}
+}
+
+func TestValidateCLIReasoningForModel(t *testing.T) {
+	for _, test := range []struct {
+		model     models.Model
+		reasoning string
+		wantErr   bool
+	}{
+		{model: models.GPT6Luna, reasoning: "fast"},
+		{model: models.GPT6Luna, reasoning: "reasoning"},
+		{model: models.GPT6Luna, reasoning: "low"},
+		{model: models.GPT6Luna, reasoning: "medium", wantErr: true},
+		{model: models.GPT6Luna, reasoning: "high", wantErr: true},
+		{model: models.GPT5Luna, reasoning: "high"},
+		{model: models.ClaudeHaiku55, reasoning: "reasoning"},
+		{model: models.ClaudeHaiku, reasoning: "medium"},
+		{model: models.GPT54Mini, reasoning: "fast"},
+		{model: models.Gemma431B, reasoning: "fast"},
+		{model: models.GPT54Nano, reasoning: "fast"},
+		{model: models.GPT54Nano, reasoning: "reasoning", wantErr: true},
+		{model: models.GPT54Nano, reasoning: "low", wantErr: true},
+		{model: models.GPT54Nano, reasoning: "medium", wantErr: true},
+		{model: models.GPT54Nano, reasoning: "high", wantErr: true},
+		{model: models.MistralSmall, reasoning: "fast"},
+		{model: models.MistralSmall, reasoning: "reasoning", wantErr: true},
+		{model: models.MistralSmall, reasoning: "low", wantErr: true},
+		{model: models.MistralSmall, reasoning: "medium", wantErr: true},
+		{model: models.MistralSmall, reasoning: "high", wantErr: true},
+		{model: models.GPTOSS120B, reasoning: "reasoning"},
+		{model: models.GPTOSS120B, reasoning: "low"},
+		{model: models.GPTOSS120B, reasoning: "fast", wantErr: true},
+		{model: models.GPTOSS120B, reasoning: "medium", wantErr: true},
+		{model: models.GPTOSS120B, reasoning: "high", wantErr: true},
+	} {
+		t.Run(string(test.model)+"/"+test.reasoning, func(t *testing.T) {
+			err := validateCLIReasoningForModel(test.model, test.reasoning)
+			if (err != nil) != test.wantErr {
+				t.Fatalf("validateCLIReasoningForModel() error = %v, wantErr %t", err, test.wantErr)
+			}
+		})
+	}
+}
+
+func TestPrintCLIUsageIncludesReasoningFlag(t *testing.T) {
+	var output bytes.Buffer
+	printCLIUsage(&output)
+	if !strings.Contains(output.String(), "--reasoning MODE") {
+		t.Fatalf("CLI usage omitted --reasoning: %s", output.String())
+	}
+}
+
 func TestParseCLIOptionsContextCanReadPromptFromStdin(t *testing.T) {
 	options, err := parseCLIOptions([]string{"--prompt", "-", "--file", "notes.txt"})
 	if err != nil {

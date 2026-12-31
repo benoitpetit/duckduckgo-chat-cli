@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -83,6 +84,7 @@ type Chat struct {
 	NativeToolsEnabled                bool
 	NativeWebSearch                   bool
 	NativeImageGeneration             bool
+	ReasoningEffort                   string
 	GeneratedImageDir                 string
 	requestMu                         sync.Mutex
 	requestCancel                     context.CancelFunc
@@ -386,6 +388,56 @@ func (c *Chat) durableStreamForRequest() (*DurableStream, error) {
 		ConversationID: c.durableConversation.ConversationID,
 		PublicKey:      c.durableConversation.PublicKey,
 	}, nil
+}
+
+var providerCitationTokenRE = regexp.MustCompile(`(?s)\x{E200}.*?\x{E201}`)
+
+// StripProviderCitationTokens removes Duck.ai internal citation tokens (e.g. \uE200cite\uE202...\uE201)
+// so plain terminal, JSON, and stdio consumers only receive clean visible text.
+func StripProviderCitationTokens(text string) string {
+	if !strings.ContainsRune(text, '\uE200') {
+		return text
+	}
+	return providerCitationTokenRE.ReplaceAllString(text, "")
+}
+
+// SetReasoningEffort selects Fast ("none") or Reasoning ("low"/"medium"/"high")
+// matching Duck.ai's composer toggle.
+func (c *Chat) SetReasoningEffort(raw string) {
+	c.ReasoningEffort = normalizeReasoningEffort(raw)
+}
+
+func normalizeReasoningEffort(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "default":
+		return ""
+	case "fast", "off", "none", "disabled":
+		return "none"
+	case "reasoning", "on", "enabled", "low":
+		return "low"
+	case "medium", "high":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return ""
+	}
+}
+
+func (c *Chat) effectiveReasoningEffort() string {
+	if c.ReasoningEffort != "" {
+		if c.ReasoningEffort == "none" {
+			if c.Model == models.GPTOSS120B || c.Model == models.Gemma431B {
+				return "low"
+			}
+			return "none"
+		}
+		if models.SupportsReasoning(c.Model) {
+			return c.ReasoningEffort
+		}
+	}
+	if c.Model == models.GPTOSS120B || c.Model == models.Gemma431B {
+		return "low"
+	}
+	return "none"
 }
 
 func (c *Chat) resetDurableConversation() {
@@ -1373,7 +1425,7 @@ func parseSSEEventLine(line string) (StreamEvent, bool) {
 	}
 
 	if message.Role == "assistant" && message.Message != "" {
-		return StreamEvent{Type: "message", Message: message.Message}, true
+		return StreamEvent{Type: "message", Message: StripProviderCitationTokens(message.Message)}, true
 	}
 	if strings.EqualFold(message.Role, "assistant") || strings.EqualFold(message.Role, "status") {
 		if status := normalizeStreamStatus(message.State, message.Status); status != "" {
@@ -1972,10 +2024,7 @@ func (c *Chat) tryVisibleBrowserRequest(ctx context.Context, req *http.Request, 
 }
 
 func (c *Chat) buildPayload(durableStream *DurableStream) ChatPayload {
-	reasoningEffort := "none"
-	if c.Model == models.GPTOSS120B || c.Model == models.Gemma431B {
-		reasoningEffort = "low"
-	}
+	reasoningEffort := c.effectiveReasoningEffort()
 	hasImages := hasImageAttachments(c.Messages)
 	nativeToolsRequested := c.NativeToolsEnabled && (c.NativeWebSearch || c.NativeImageGeneration)
 	messages := c.Messages

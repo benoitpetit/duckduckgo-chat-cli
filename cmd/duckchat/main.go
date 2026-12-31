@@ -470,6 +470,7 @@ type cliOptions struct {
 	prompt     string
 	promptSet  bool
 	model      string
+	reasoning  string
 	files      []string
 	urls       []string
 	searches   []string
@@ -497,6 +498,7 @@ func parseCLIOptions(args []string) (cliOptions, error) {
 	flags.BoolVar(&options.jsonOutput, "json", false, "Output one-shot response as JSON")
 	flags.StringVar(&options.prompt, "prompt", "", "Send one prompt and exit; use - to read from stdin")
 	flags.StringVar(&options.model, "model", "", "Select a model for --prompt")
+	flags.StringVar(&options.reasoning, "reasoning", "", "Select reasoning mode for --prompt (fast|reasoning|low|medium|high)")
 	flags.Var(&files, "file", "Add a local text, PDF, or image file as context (repeatable)")
 	flags.Var(&urls, "url", "Add a web page as context (repeatable)")
 	flags.Var(&searches, "search", "Add web search results as context (repeatable)")
@@ -517,6 +519,9 @@ func parseCLIOptions(args []string) (cliOptions, error) {
 	})
 	if options.model != "" && !options.promptSet {
 		return options, fmt.Errorf("--model can only be used with --prompt")
+	}
+	if options.reasoning != "" && !options.promptSet {
+		return options, fmt.Errorf("--reasoning can only be used with --prompt")
 	}
 	if options.jsonOutput && !options.promptSet {
 		return options, fmt.Errorf("--json can only be used with --prompt")
@@ -1382,6 +1387,9 @@ func runOneShot(options cliOptions) int {
 		return 1
 	}
 	chatSession = chat.NewChat("", "", "", "", model, cfg)
+	if options.reasoning != "" {
+		chatSession.SetReasoningEffort(options.reasoning)
+	}
 	chatSession.QueueImageAttachments(preparedContext.Images)
 	defer func() {
 		if err := chat.ShutdownBrowser(); err != nil {

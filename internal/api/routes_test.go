@@ -257,6 +257,16 @@ func TestAPIRoutesModelSessionHistoryAndClearFlow(t *testing.T) {
 	if modelEnvelope.Data.CurrentModel != string(models.Default()) {
 		t.Fatalf("current model = %q, want %q", modelEnvelope.Data.CurrentModel, models.Default())
 	}
+	foundClaudeHaiku55 := false
+	for _, model := range modelEnvelope.Data.Models {
+		if model.ID == string(models.ClaudeHaiku55) {
+			foundClaudeHaiku55 = true
+			break
+		}
+	}
+	if !foundClaudeHaiku55 {
+		t.Fatalf("GET /models omitted the newly available %q model", models.ClaudeHaiku55)
+	}
 
 	changeResponse := performJSONRequest(router, http.MethodPost, "/api/v1/models", ModelChangeRequest{Model: string(models.GPT5Luna)})
 	if changeResponse.Code != http.StatusOK || conversation.Model != models.GPT5Luna {

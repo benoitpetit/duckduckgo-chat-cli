@@ -382,7 +382,6 @@ func (b *chromedpProofBrowser) initPage(ctx context.Context, t *chromedp.Target)
 }
 
 func (b *chromedpProofBrowser) hydrateFreshPage(ctx context.Context, tryNewChat bool, logPhase func(string)) (bool, error) {
-	reused := false
 	if tryNewChat && b.pageLoaded {
 		clicked, _ := chromedp.Evaluate[string](duckAIClickNewChatJS)(ctx, chromedp.FromContext(ctx).Target)
 		if clicked == "clicked" {
@@ -403,7 +402,6 @@ func (b *chromedpProofBrowser) hydrateFreshPage(ctx context.Context, tryNewChat 
 				sv, sErr := chromedp.Poll[string](duckAISubmitStateJS, chromedp.WithPollingInterval(40*time.Millisecond))(subCtx, t)
 				subCancel()
 				if sErr == nil && sv == "ready" {
-					reused = true
 					logPhase("reuse_ready")
 					return true, nil
 				}
@@ -457,7 +455,7 @@ func (b *chromedpProofBrowser) hydrateFreshPage(ctx context.Context, tryNewChat 
 		b.pagePrepared = false
 		return false, err
 	}
-	return reused, nil
+	return false, nil
 }
 
 // Prepare loads (or cleanly resets) the Duck.ai tab in the background so the

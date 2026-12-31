@@ -16,12 +16,29 @@ type prewarmableFakeBrowser struct {
 	prepareReady chan struct{}
 	prepareBlock <-chan struct{}
 	prepareErrCh chan<- error
+	captureReady chan struct{}
+	captureBlock <-chan struct{}
 }
 
-func (b *prewarmableFakeBrowser) Capture(context.Context) (*DynamicHeaders, error) {
+func (b *prewarmableFakeBrowser) Capture(ctx context.Context) (*DynamicHeaders, error) {
 	b.mu.Lock()
 	b.captures++
+	ready := b.captureReady
+	block := b.captureBlock
 	b.mu.Unlock()
+	if ready != nil {
+		select {
+		case ready <- struct{}{}:
+		default:
+		}
+	}
+	if block != nil {
+		select {
+		case <-block:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	return &DynamicHeaders{VqdHash1: "proof"}, nil
 }
 
@@ -128,5 +145,52 @@ func TestBrowserManagerCloseCancelsInFlightPrewarm(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("in-flight prewarm was not canceled")
+	}
+}
+
+func TestBrowserManagerCloseInvalidatesPendingPostCapturePrewarm(t *testing.T) {
+	captureReady := make(chan struct{}, 1)
+	captureBlock := make(chan struct{})
+	fake := &prewarmableFakeBrowser{
+		captureReady: captureReady,
+		captureBlock: captureBlock,
+		prepareReady: make(chan struct{}, 1),
+	}
+	manager := newBrowserManager(func(context.Context) (proofBrowser, error) { return fake, nil })
+
+	captureDone := make(chan error, 1)
+	go func() {
+		_, err := manager.Capture(context.Background())
+		captureDone <- err
+	}()
+	select {
+	case <-captureReady:
+	case <-time.After(2 * time.Second):
+		t.Fatal("capture never started")
+	}
+
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- manager.Close() }()
+	deadline := time.After(2 * time.Second)
+	for manager.currentPrewarmEpoch() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("Close did not invalidate the pending prewarm")
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	close(captureBlock)
+
+	if err := <-captureDone; err != nil {
+		t.Fatalf("Capture() failed: %v", err)
+	}
+	if err := <-closeDone; err != nil {
+		t.Fatalf("Close() failed: %v", err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.prepares != 0 || fake.closed != 1 {
+		t.Fatalf("unexpected counts after close race: prepares=%d closed=%d", fake.prepares, fake.closed)
 	}
 }

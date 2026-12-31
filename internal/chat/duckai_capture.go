@@ -85,29 +85,39 @@ type browserManager struct {
 	browser       proofBrowser
 	prewarmMu     sync.Mutex
 	prewarmCancel context.CancelFunc
+	prewarmEpoch  uint64
 }
 
 func newBrowserManager(factory proofBrowserFactory) *browserManager {
 	return &browserManager{captureGate: make(chan struct{}, 1), factory: factory}
 }
 
-func (m *browserManager) cancelPrewarm() {
+func (m *browserManager) invalidatePrewarm() uint64 {
 	m.prewarmMu.Lock()
 	cancel := m.prewarmCancel
+	m.prewarmEpoch++
+	epoch := m.prewarmEpoch
 	m.prewarmMu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
+	return epoch
 }
 
-func (m *browserManager) prewarm(allowFactory bool) {
+func (m *browserManager) currentPrewarmEpoch() uint64 {
+	m.prewarmMu.Lock()
+	defer m.prewarmMu.Unlock()
+	return m.prewarmEpoch
+}
+
+func (m *browserManager) prewarm(allowFactory bool, epoch uint64) {
 	select {
 	case m.captureGate <- struct{}{}:
 	default:
 		return
 	}
 	m.prewarmMu.Lock()
-	if m.prewarmCancel != nil || (m.browser == nil && !allowFactory) {
+	if epoch != m.prewarmEpoch || m.prewarmCancel != nil || (m.browser == nil && !allowFactory) {
 		m.prewarmMu.Unlock()
 		<-m.captureGate
 		return
@@ -144,7 +154,7 @@ func (m *browserManager) prewarm(allowFactory bool) {
 // PrewarmAsync starts Chrome and prepares a fresh Duck.ai tab in the background
 // so the next Capture only has to submit and read the fresh proof header.
 func (m *browserManager) PrewarmAsync() {
-	m.prewarm(true)
+	m.prewarm(true, m.currentPrewarmEpoch())
 }
 
 func (m *browserManager) Capture(ctx context.Context) (*DynamicHeaders, error) {
@@ -154,12 +164,13 @@ func (m *browserManager) Capture(ctx context.Context) (*DynamicHeaders, error) {
 	captureCtx, cancelCapture := context.WithTimeout(ctx, duckAIProofCaptureTimeout)
 	defer cancelCapture()
 	var shouldPrewarm bool
+	var prewarmEpoch uint64
 	select {
 	case m.captureGate <- struct{}{}:
 		defer func() {
 			<-m.captureGate
 			if shouldPrewarm {
-				m.prewarm(false)
+				m.prewarm(false, prewarmEpoch)
 			}
 		}()
 	case <-captureCtx.Done():
@@ -169,6 +180,7 @@ func (m *browserManager) Capture(ctx context.Context) (*DynamicHeaders, error) {
 	if err := captureCtx.Err(); err != nil {
 		return nil, err
 	}
+	prewarmEpoch = m.currentPrewarmEpoch()
 	if m.browser == nil {
 		browser, err := m.factory(captureCtx)
 		if err != nil {
@@ -202,7 +214,7 @@ func (m *browserManager) ClearSiteData(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	m.cancelPrewarm()
+	m.invalidatePrewarm()
 	select {
 	case m.captureGate <- struct{}{}:
 		defer func() { <-m.captureGate }()
@@ -234,7 +246,7 @@ func (m *browserManager) ClearSiteData(ctx context.Context) error {
 }
 
 func (m *browserManager) Close() error {
-	m.cancelPrewarm()
+	m.invalidatePrewarm()
 	// Bound the wait so a hung in-flight capture cannot stall process shutdown
 	// for the full capture budget.
 	select {

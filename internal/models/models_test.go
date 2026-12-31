@@ -9,6 +9,7 @@ func TestGetModelUsesCurrentDuckAIIDs(t *testing.T) {
 		"gpt-5.4-nano":     GPT54Nano,
 		"gpt-5.4-mini":     GPT54Mini,
 		"claude-haiku-4-5": ClaudeHaiku,
+		"claude-haiku-5-5": ClaudeHaiku55,
 		"mistral-small-4":  MistralSmall,
 		"gpt-oss-120b":     GPTOSS120B,
 		"gemma-4-31b":      Gemma431B,
@@ -90,12 +91,25 @@ func TestImageInputModelRoutesUnsupportedDuckAIModels(t *testing.T) {
 			t.Errorf("ImageInputModel(%q) = %q, want %q", model, got, GPT54Mini)
 		}
 	}
-	for _, model := range []Model{GPT6Luna, GPT5Luna, GPT54Nano, GPT54Mini, ClaudeHaiku} {
+	for _, model := range []Model{GPT6Luna, GPT5Luna, GPT54Nano, GPT54Mini, ClaudeHaiku55, ClaudeHaiku} {
 		if !SupportsImageInput(model) {
 			t.Errorf("SupportsImageInput(%q) = false, want supported", model)
 		}
 		if got := ImageInputModel(model); got != model {
 			t.Errorf("ImageInputModel(%q) = %q, want to keep supported model", model, got)
+		}
+	}
+}
+
+func TestSupportsReasoningMatchesDuckAIModelParity(t *testing.T) {
+	for _, model := range []Model{GPT6Luna, GPT5Luna, GPT54Mini, ClaudeHaiku55, ClaudeHaiku, Gemma431B} {
+		if !SupportsReasoning(model) {
+			t.Errorf("SupportsReasoning(%q) = false, want true", model)
+		}
+	}
+	for _, model := range []Model{GPT54Nano, MistralSmall, GPTOSS120B} {
+		if SupportsReasoning(model) {
+			t.Errorf("SupportsReasoning(%q) = true, want false", model)
 		}
 	}
 }

@@ -464,16 +464,17 @@ func completer(d prompt.Document) []prompt.Suggest {
 }
 
 type cliOptions struct {
-	help       bool
-	version    bool
-	jsonOutput bool
-	prompt     string
-	promptSet  bool
-	model      string
-	reasoning  string
-	files      []string
-	urls       []string
-	searches   []string
+	help         bool
+	version      bool
+	jsonOutput   bool
+	prompt       string
+	promptSet    bool
+	model        string
+	reasoning    string
+	reasoningSet bool
+	files        []string
+	urls         []string
+	searches     []string
 }
 
 type repeatedStringFlag []string
@@ -516,12 +517,22 @@ func parseCLIOptions(args []string) (cliOptions, error) {
 		if parsed.Name == "prompt" {
 			options.promptSet = true
 		}
+		if parsed.Name == "reasoning" {
+			options.reasoningSet = true
+		}
 	})
 	if options.model != "" && !options.promptSet {
 		return options, fmt.Errorf("--model can only be used with --prompt")
 	}
-	if options.reasoning != "" && !options.promptSet {
+	if options.reasoningSet && !options.promptSet {
 		return options, fmt.Errorf("--reasoning can only be used with --prompt")
+	}
+	if options.reasoningSet {
+		reasoning, err := normalizeCLIReasoning(options.reasoning)
+		if err != nil {
+			return options, err
+		}
+		options.reasoning = reasoning
 	}
 	if options.jsonOutput && !options.promptSet {
 		return options, fmt.Errorf("--json can only be used with --prompt")
@@ -556,6 +567,23 @@ func parseCLIOptions(args []string) (cliOptions, error) {
 	return options, nil
 }
 
+func normalizeCLIReasoning(value string) (string, error) {
+	reasoning := strings.ToLower(strings.TrimSpace(value))
+	switch reasoning {
+	case "fast", "reasoning", "low", "medium", "high":
+		return reasoning, nil
+	default:
+		return "", fmt.Errorf("invalid --reasoning value %q (expected fast, reasoning, low, medium, or high)", value)
+	}
+}
+
+func validateCLIReasoningForModel(model models.Model, reasoning string) error {
+	if model == models.GPT6Luna && (reasoning == "medium" || reasoning == "high") {
+		return fmt.Errorf("--reasoning %s is not currently supported by %s; use fast or reasoning", reasoning, model)
+	}
+	return nil
+}
+
 func printCLIUsage(out io.Writer) {
 	accent := func(value string) string { return ui.AccentColor.Sprint(value) }
 	muted := func(value string) string { return ui.MutedColor.Sprint(value) }
@@ -571,6 +599,7 @@ func printCLIUsage(out io.Writer) {
 		command("--version", "Show version information"),
 		command("--prompt TEXT", "Send one prompt and exit; use - to read from stdin"),
 		command("--model ID", "Select a model for --prompt"),
+		command("--reasoning MODE", "Set --prompt reasoning (fast|reasoning|low|medium|high)"),
 		command("--file PATH", "Add a local text, PDF, or image context (repeatable)"),
 		command("--url URL", "Add a web page as context (repeatable)"),
 		command("--search QUERY", "Add web search results as context (repeatable)"),
@@ -1380,6 +1409,12 @@ func runOneShot(options cliOptions) int {
 	model := models.GetModel(cfg.DefaultModel)
 	if options.model != "" {
 		model, _ = models.ResolveModel(options.model)
+	}
+	if options.reasoningSet {
+		if err := validateCLIReasoningForModel(model, options.reasoning); err != nil {
+			printOneShotError(options, err.Error())
+			return 2
+		}
 	}
 	preparedContext, err := chat.PrepareOneShotContext(context.Background(), options.files, options.urls, options.searches, cfg)
 	if err != nil {

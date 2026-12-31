@@ -18,7 +18,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -390,15 +389,40 @@ func (c *Chat) durableStreamForRequest() (*DurableStream, error) {
 	}, nil
 }
 
-var providerCitationTokenRE = regexp.MustCompile(`(?s)\x{E200}.*?\x{E201}`)
+type providerCitationTokenFilter struct {
+	inToken bool
+}
 
 // StripProviderCitationTokens removes Duck.ai internal citation tokens (e.g. \uE200cite\uE202...\uE201)
 // so plain terminal, JSON, and stdio consumers only receive clean visible text.
 func StripProviderCitationTokens(text string) string {
-	if !strings.ContainsRune(text, '\uE200') {
-		return text
+	filter := providerCitationTokenFilter{}
+	return filter.strip(text)
+}
+
+func (filter *providerCitationTokenFilter) strip(text string) string {
+	var visible strings.Builder
+	for len(text) > 0 {
+		if filter.inToken {
+			end := strings.IndexRune(text, '\uE201')
+			if end < 0 {
+				return visible.String()
+			}
+			text = text[end+len("\uE201"):]
+			filter.inToken = false
+			continue
+		}
+
+		start := strings.IndexRune(text, '\uE200')
+		if start < 0 {
+			visible.WriteString(text)
+			break
+		}
+		visible.WriteString(text[:start])
+		text = text[start+len("\uE200"):]
+		filter.inToken = true
 	}
-	return providerCitationTokenRE.ReplaceAllString(text, "")
+	return visible.String()
 }
 
 // SetReasoningEffort selects Fast ("none") or Reasoning ("low"/"medium"/"high")
@@ -425,7 +449,7 @@ func normalizeReasoningEffort(raw string) string {
 func (c *Chat) effectiveReasoningEffort() string {
 	if c.ReasoningEffort != "" {
 		if c.ReasoningEffort == "none" {
-			if c.Model == models.GPTOSS120B || c.Model == models.Gemma431B {
+			if c.Model == models.GPTOSS120B {
 				return "low"
 			}
 			return "none"
@@ -1319,6 +1343,7 @@ func (c *Chat) fetchEventStreamContextWithProgress(ctx context.Context, content 
 		scanner := bufio.NewScanner(resp.Body)
 		scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 		eventName := ""
+		citationFilter := providerCitationTokenFilter{}
 		for scanner.Scan() {
 			line := scanner.Text()
 			if strings.TrimSpace(line) == "" {
@@ -1332,6 +1357,12 @@ func (c *Chat) fetchEventStreamContextWithProgress(ctx context.Context, content 
 			event, ok := parseSSEEventLine(line)
 			if !ok {
 				continue
+			}
+			if event.Type == "message" {
+				event.Message = citationFilter.strip(event.Message)
+				if event.Message == "" {
+					continue
+				}
 			}
 			if event.Type == "image_validated" {
 				c.rememberImageValidationTokens(event.imageValidationTokens)
@@ -1425,7 +1456,7 @@ func parseSSEEventLine(line string) (StreamEvent, bool) {
 	}
 
 	if message.Role == "assistant" && message.Message != "" {
-		return StreamEvent{Type: "message", Message: StripProviderCitationTokens(message.Message)}, true
+		return StreamEvent{Type: "message", Message: message.Message}, true
 	}
 	if strings.EqualFold(message.Role, "assistant") || strings.EqualFold(message.Role, "status") {
 		if status := normalizeStreamStatus(message.State, message.Status); status != "" {

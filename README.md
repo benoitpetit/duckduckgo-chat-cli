@@ -84,7 +84,7 @@ printf 'Summarize this input' | duckchat --prompt -
 duckchat --prompt "Compare these sources" --file report.pdf --file chart.png --url https://example.com --search "latest release notes"
 ```
 
-`--reasoning` accepts `fast`, `reasoning`, `low`, `medium`, or `high`. GPT-6 Luna currently accepts only Fast or low reasoning; the CLI rejects `medium` and `high` for that model.
+`--reasoning` accepts `fast`, `reasoning`, `low`, `medium`, or `high`, depending on the model. GPT-6 Luna accepts only `fast`, `reasoning`, or `low`; the CLI rejects `medium` and `high` for that model. Models without a reasoning mode (`gpt-5.4-nano`, `mistral-small-2603`) accept only `fast`. `gpt-oss-120b` always uses low reasoning and accepts only `reasoning` or `low`. Invalid combinations are rejected before sending a request.
 
 <img src="docs/images/cli-options-help.png" alt="The standard duckchat --help output with launch options and common interactive commands" width="520">
 

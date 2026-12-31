@@ -578,8 +578,17 @@ func normalizeCLIReasoning(value string) (string, error) {
 }
 
 func validateCLIReasoningForModel(model models.Model, reasoning string) error {
-	if model == models.GPT6Luna && (reasoning == "medium" || reasoning == "high") {
+	switch {
+	case model == models.GPT6Luna && (reasoning == "medium" || reasoning == "high"):
 		return fmt.Errorf("--reasoning %s is not currently supported by %s; use fast or reasoning", reasoning, model)
+	case model == models.GPTOSS120B:
+		if reasoning != "reasoning" && reasoning != "low" {
+			return fmt.Errorf("--reasoning %s is not supported by %s; this model always uses low reasoning (use --reasoning low or reasoning)", reasoning, model)
+		}
+	case !models.SupportsReasoning(model):
+		if reasoning != "fast" {
+			return fmt.Errorf("--reasoning %s is not supported by %s; this model has no reasoning mode (use --reasoning fast or omit it)", reasoning, model)
+		}
 	}
 	return nil
 }

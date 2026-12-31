@@ -586,7 +586,8 @@ func printCLIUsage(out io.Writer) {
 		command("/url <url>", "Add a web page"),
 		command("/image [idea]", "Generate an image; omit idea for guided options"),
 		command("/coordinate [cancel|runs|show <run_id>]", "Coordinate models and browse saved reports"),
-		command("/speak", "Start a voice chat"),
+		command("/speak [audio-file]", "Start a voice chat"),
+		command("/dictate [audio-file]", "Transcribe speech into the editable prompt"),
 		command("/history", "Browse saved conversations"),
 		command("/sessions [query]", "Find, organize, restore, or delete saved sessions"),
 		command("/branch [name]", "Create a branch from the active conversation"),
@@ -1081,7 +1082,7 @@ func voiceDependenciesWithContext(settings config.SpeakConfig, messages []tray.C
 	return dependencies
 }
 
-func runVoiceInProcess(ctx context.Context) {
+func runVoiceInProcess(ctx context.Context, audioFile string) {
 	var messages []chat.Message
 	if chatSession != nil {
 		messages = chatSession.Messages
@@ -1096,7 +1097,7 @@ func runVoiceInProcess(ctx context.Context) {
 		voiceMessages, truncated = tray.AppendVoiceTranscript(voiceMessages, message)
 		voiceMessagesTruncated = voiceMessagesTruncated || truncated
 	})
-	if err := voice.Run(ctx, dependencies, voice.ChromiumOpener{Settings: cfg.Speak}); err != nil {
+	if err := voice.Run(ctx, dependencies, voice.ChromiumOpener{Settings: cfg.Speak, AudioFile: audioFile}); err != nil {
 		ui.Errorln("Voice session failed: %v", err)
 	}
 	voiceMessagesMu.Lock()
@@ -1163,7 +1164,7 @@ func runSpeakCommand() {
 	executable, err := os.Executable()
 	if err != nil {
 		ui.Warningln("Tray service is unavailable; starting voice chat in this CLI: %v", err)
-		runVoiceInProcess(context.Background())
+		runVoiceInProcess(context.Background(), "")
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
@@ -1171,7 +1172,7 @@ func runSpeakCommand() {
 	cancel()
 	if err != nil {
 		ui.Warningln("Tray service is unavailable; starting voice chat in this CLI: %v", err)
-		runVoiceInProcess(context.Background())
+		runVoiceInProcess(context.Background(), "")
 		return
 	}
 	if cfg == nil {
@@ -1269,6 +1270,28 @@ func runShortcutConfiguration() {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--dictate" {
+		if len(os.Args) != 3 || strings.TrimSpace(os.Args[2]) == "" {
+			fmt.Fprintln(os.Stderr, "usage: duckchat --dictate <audio-file>")
+			os.Exit(2)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 7*time.Minute)
+		settings, _, err := config.ReadOnlyDiagnosticsConfig()
+		var transcript string
+		if err == nil {
+			transcript, err = voice.Dictate(ctx, os.Args[2], settings.DictationAutoConsent)
+		}
+		cancel()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err := writeJSON(map[string]string{"text": transcript}); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "doctor" {
 		os.Exit(runDoctor(os.Args[2:], os.Stdout, os.Stderr))
 	}
@@ -1555,8 +1578,12 @@ func runInteractive() {
 	}()
 
 	scrollbarThumbColor, scrollbarTrackColor := promptScrollbarColors()
-	p := prompt.New(
+	var p *prompt.Prompt
+	p = prompt.New(
 		func(input string) {
+			if handleAudioCommand(p, input, cfg) {
+				return
+			}
 			executePromptInputWithNotice(input, startupUpdateResults, ui.DebugEnabled(), func(message string) {
 				ui.Mutedln("%s", message)
 			}, executor)

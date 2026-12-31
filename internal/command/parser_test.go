@@ -95,8 +95,8 @@ func TestSpeakCommandRegistrationAndValidation(t *testing.T) {
 	if !ok {
 		t.Fatal("/speak is missing from the command registry")
 	}
-	if info.Usage != "/speak" || info.Category != "core" || info.IsChainable || info.RequiresArgs {
-		t.Fatalf("/speak metadata = %+v, want core, no arguments, non-chainable", info)
+	if info.Usage != "/speak [audio-file]" || info.Category != "core" || info.IsChainable || info.RequiresArgs {
+		t.Fatalf("/speak metadata = %+v, want core, optional audio file, non-chainable", info)
 	}
 	foundExample := false
 	for _, example := range info.Examples {
@@ -123,8 +123,8 @@ func TestSpeakCommandRegistrationAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse(/speak hello) error = %v", err)
 	}
-	if err := ValidateCommand(withArgument.Commands[0]); err == nil {
-		t.Fatal("ValidateCommand(/speak hello) succeeded, want an argument error")
+	if err := ValidateCommand(withArgument.Commands[0]); err != nil {
+		t.Fatal("ValidateCommand(/speak hello) failed, want optional file argument")
 	}
 
 	withPrompt, err := Parse("/speak -- hello")

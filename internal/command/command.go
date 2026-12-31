@@ -43,7 +43,13 @@ func GetCommandRegistry() *CommandRegistry {
 			"/speak": {
 				Name:        "/speak",
 				Description: "Start a live Duck.ai voice conversation",
-				Usage:       "/speak",
+				Usage:       "/speak [audio-file]",
+				Category:    "core",
+			},
+			"/dictate": {
+				Name:        "/dictate",
+				Description: "Transcribe microphone speech or a saved audio file",
+				Usage:       "/dictate [audio-file]",
 				Category:    "core",
 			},
 			"/image": {
@@ -369,11 +375,6 @@ func ValidateCommand(cmd *Command) error {
 			return fmt.Errorf("/exit does not accept arguments")
 		}
 
-	case "/speak":
-		if strings.TrimSpace(cmd.Args) != "" {
-			return fmt.Errorf("/speak does not accept arguments")
-		}
-
 	case "/stats":
 		// Stats command doesn't need validation
 		break
@@ -399,7 +400,7 @@ func ValidateChainedCommand(chained *ChainedCommand) error {
 	}
 	if chained.Prompt != "" {
 		for _, cmd := range chained.Commands {
-			if cmd.Type == "/speak" {
+			if cmd.Type == "/speak" || cmd.Type == "/dictate" {
 				return fmt.Errorf("command %q cannot be used with -- prompt", cmd.Type)
 			}
 		}

@@ -48,6 +48,12 @@ type Exec struct {
 	input string
 }
 
+// SetDraft replaces the editable buffer from the synchronous executor.
+func (p *Prompt) SetDraft(text string) {
+	p.buf = NewBuffer()
+	p.buf.InsertText(text, false, true)
+}
+
 // Run starts prompt.
 func (p *Prompt) Run() {
 	p.skipTearDown = false

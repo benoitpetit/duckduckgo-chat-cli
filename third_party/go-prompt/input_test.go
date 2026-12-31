@@ -226,3 +226,12 @@ func TestPromptEnablesAndRestoresBracketedPasteMode(t *testing.T) {
 		t.Fatal("prompt did not disable bracketed paste mode during teardown")
 	}
 }
+
+func TestSetDraftLeavesTranscriptEditable(t *testing.T) {
+	p := &Prompt{executor: func(string) { t.Fatal("draft was submitted automatically") }}
+	p.SetDraft("transcribed speech")
+	p.buf.InsertText(" edited", false, true)
+	if got := p.buf.Document().Text; got != "transcribed speech edited" {
+		t.Fatalf("edited draft = %q", got)
+	}
+}

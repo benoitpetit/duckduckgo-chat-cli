@@ -111,6 +111,38 @@ func TestSelectRecorderPlanLinuxFallbacks(t *testing.T) {
 	}
 }
 
+func TestSelectRecorderPlanLinuxDeviceOverride(t *testing.T) {
+	device := "alsa_input.usb-microphone.analog-stereo"
+
+	for _, test := range []struct {
+		name     string
+		recorder string
+		wantArgs []string
+	}{
+		{name: "PipeWire", recorder: "pw-record", wantArgs: []string{"--target", device}},
+		{name: "ALSA", recorder: "arecord", wantArgs: []string{"-D", device}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			lookPath := func(name string) (string, error) {
+				if name == test.recorder {
+					return "/usr/bin/" + name, nil
+				}
+				return "", exec.ErrNotFound
+			}
+			plan, err := selectRecorderPlan("linux", "/tmp/a.wav", device, lookPath, nil, nil)
+			if err != nil {
+				t.Fatalf("selectRecorderPlan() error = %v", err)
+			}
+			if plan.name != test.recorder || plan.device != device {
+				t.Fatalf("plan = %#v, want recorder %q and device %q", plan, test.recorder, device)
+			}
+			if len(plan.args) < len(test.wantArgs) || !reflect.DeepEqual(plan.args[:len(test.wantArgs)], test.wantArgs) {
+				t.Fatalf("plan args = %v, want prefix %v", plan.args, test.wantArgs)
+			}
+		})
+	}
+}
+
 func TestSelectRecorderPlanWindows(t *testing.T) {
 	hasFFmpeg := func(string) (string, error) { return `C:\ffmpeg\bin\ffmpeg.exe`, nil }
 	list := func(format string) (string, error) {

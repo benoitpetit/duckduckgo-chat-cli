@@ -53,15 +53,9 @@ func handleAudioCommand(prompt *prompt.Prompt, input string, cfg *config.Config)
 		return false
 	}
 	if fields[0] == "/speak" {
-		prepareCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		file, cleanup, err := voice.PrepareWAV(prepareCtx, audio)
-		cancel()
-		if err != nil {
+		if err := runVoiceFileCommand(audio, voice.PrepareWAV, runVoiceInProcess); err != nil {
 			ui.Errorln("%v", err)
-			return true
 		}
-		defer cleanup()
-		runVoiceInProcess(context.Background(), file)
 		return true
 	}
 
@@ -74,4 +68,22 @@ func handleAudioCommand(prompt *prompt.Prompt, input string, cfg *config.Config)
 		prompt.SetDraft(text)
 	}
 	return true
+}
+
+func runVoiceFileCommand(
+	audio string,
+	prepare func(context.Context, string) (string, func(), error),
+	run func(context.Context, string),
+) error {
+	prepareCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	file, cleanup, err := prepare(prepareCtx, audio)
+	cancel()
+	if err != nil {
+		return err
+	}
+	if cleanup != nil {
+		defer cleanup()
+	}
+	run(context.Background(), file)
+	return nil
 }

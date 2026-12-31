@@ -2,6 +2,11 @@
 
 This file summarizes the user-facing changes in every published release. Dates are the GitHub publication dates. See each linked release for its downloads and checksums.
 
+## [Unreleased]
+
+- Added terminal dictation from a microphone or saved audio file, including JSON output through `duckchat --dictate` and first-use Duck.ai consent setup.
+- Added saved-audio voice conversations through `/speak <audio-file>` and voice-window upload, with Linux and Windows microphone capture and `DUCKCHAT_AUDIO_DEVICE` selection.
+
 ## [1.9.9] - 2026-11-01 ([release](https://github.com/benoitpetit/duckduckgo-chat-cli/releases/tag/v1.9.9))
 
 - Browser session reset now closes the headless browser entirely, forcing a fresh temporary profile that clears anonymous usage quotas that site-data clearing alone could not reset.

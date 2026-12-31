@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"duckduckgo-chat-cli/internal/chat"
+
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/chromedp/chromedp/remote"

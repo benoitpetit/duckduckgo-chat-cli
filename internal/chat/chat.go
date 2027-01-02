@@ -425,6 +425,17 @@ func (filter *providerCitationTokenFilter) strip(text string) string {
 	return visible.String()
 }
 
+// ResetConversation drops prior messages and durable conversation state while
+// keeping the model, reasoning effort, tools config, and warm proof browser intact.
+func (c *Chat) ResetConversation() {
+	c.Messages = []Message{}
+	c.Notes = nil
+	c.PendingSources = nil
+	c.pendingImages = nil
+	c.LastOptimizationChanges = nil
+	c.resetDurableConversation()
+}
+
 // SetReasoningEffort selects Fast ("none") or Reasoning ("low"/"medium"/"high")
 // matching Duck.ai's composer toggle.
 func (c *Chat) SetReasoningEffort(raw string) {

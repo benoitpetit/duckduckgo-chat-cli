@@ -472,6 +472,7 @@ type cliOptions struct {
 	model        string
 	reasoning    string
 	reasoningSet bool
+	noWarm       bool
 	files        []string
 	urls         []string
 	searches     []string
@@ -500,6 +501,7 @@ func parseCLIOptions(args []string) (cliOptions, error) {
 	flags.StringVar(&options.prompt, "prompt", "", "Send one prompt and exit; use - to read from stdin")
 	flags.StringVar(&options.model, "model", "", "Select a model for --prompt")
 	flags.StringVar(&options.reasoning, "reasoning", "", "Select reasoning mode for --prompt (fast|reasoning|low|medium|high)")
+	flags.BoolVar(&options.noWarm, "no-warm", false, "Bypass and do not start the background warm daemon for --prompt")
 	flags.Var(&files, "file", "Add a local text, PDF, or image file as context (repeatable)")
 	flags.Var(&urls, "url", "Add a web page as context (repeatable)")
 	flags.Var(&searches, "search", "Add web search results as context (repeatable)")
@@ -1346,6 +1348,16 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "--serve-stdio":
+			os.Exit(runServeStdio())
+		case "--serve-unix":
+			os.Exit(runServeUnix())
+		case "--warm-stop":
+			if err := stopWarmDaemon(); err != nil {
+				fmt.Fprintln(os.Stderr, "duckchat:", err)
+				os.Exit(1)
+			}
+			return
 		case "--interactive-child":
 			interactiveChild = true
 			runInteractive()
@@ -1430,6 +1442,49 @@ func runOneShot(options cliOptions) int {
 		printOneShotError(options, err.Error())
 		return 1
 	}
+	useWarmDaemon := !options.noWarm &&
+		os.Getenv("DUCKCHAT_NO_WARM") != "1" &&
+		len(options.files) == 0 &&
+		len(options.urls) == 0 &&
+		len(options.searches) == 0 &&
+		len(preparedContext.Images) == 0
+	if useWarmDaemon {
+		streamed := false
+		var onDelta func(string)
+		if !options.jsonOutput {
+			onDelta = func(chunk string) {
+				streamed = true
+				_, _ = os.Stdout.WriteString(chunk)
+			}
+		}
+		if warmResp, used, warmErr := tryWarmOneShot(promptText, model, options.reasoning, onDelta); used {
+			if warmErr != nil {
+				if streamed {
+					fmt.Fprintln(os.Stdout)
+				}
+				printOneShotError(options, warmErr.Error())
+				return 1
+			}
+			if warmResp == "" && !streamed {
+				printOneShotError(options, "received an empty response")
+				return 1
+			}
+			if options.jsonOutput {
+				if err := writeJSON(map[string]string{"response": warmResp, "model": string(model)}); err != nil {
+					fmt.Fprintln(os.Stderr, "duckchat: could not write JSON response:", err)
+					return 1
+				}
+			} else if streamed {
+				if !strings.HasSuffix(warmResp, "\n") {
+					fmt.Fprintln(os.Stdout)
+				}
+			} else {
+				fmt.Println(warmResp)
+			}
+			return 0
+		}
+		spawnWarmDaemonAsync()
+	}
 	chatSession = chat.NewChat("", "", "", "", model, cfg)
 	if options.reasoning != "" {
 		chatSession.SetReasoningEffort(options.reasoning)
@@ -1440,12 +1495,28 @@ func runOneShot(options cliOptions) int {
 			ui.Warningln("Could not shut down browser: %v", err)
 		}
 	}()
-	response, err := chat.ProcessInputContextWithContext(context.Background(), chatSession, preparedContext.Text, promptText, cfg, preparedContext.Sources)
+	var response string
+	coldStreamed := false
+	if !options.jsonOutput && len(options.files) == 0 && len(options.urls) == 0 && len(options.searches) == 0 && len(preparedContext.Images) == 0 {
+		response, err = chat.ProcessInputContextStream(context.Background(), chatSession, promptText, cfg, func(chunk string) error {
+			clean := chat.StripProviderCitationTokens(chunk)
+			if clean != "" {
+				coldStreamed = true
+				_, _ = os.Stdout.WriteString(clean)
+			}
+			return nil
+		})
+	} else {
+		response, err = chat.ProcessInputContextWithContext(context.Background(), chatSession, preparedContext.Text, promptText, cfg, preparedContext.Sources)
+	}
 	if err != nil {
+		if coldStreamed {
+			fmt.Fprintln(os.Stdout)
+		}
 		printOneShotError(options, err.Error())
 		return 1
 	}
-	if response == "" {
+	if response == "" && !coldStreamed {
 		printOneShotError(options, "received an empty response")
 		return 1
 	}
@@ -1457,6 +1528,10 @@ func runOneShot(options cliOptions) int {
 		if err := writeJSON(map[string]string{"response": response, "model": string(model)}); err != nil {
 			fmt.Fprintln(os.Stderr, "duckchat: could not write JSON response:", err)
 			return 1
+		}
+	} else if coldStreamed {
+		if !strings.HasSuffix(response, "\n") {
+			fmt.Fprintln(os.Stdout)
 		}
 	} else {
 		fmt.Println(response)

@@ -1,12 +1,33 @@
 package chat
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
 
 	"duckduckgo-chat-cli/internal/ui"
 )
+
+// ExtractSearchQuery parses a Duck.ai WebSearch toolArguments payload
+// (which may be either a JSON object or a JSON-encoded string containing one).
+func ExtractSearchQuery(toolArgs string) string {
+	raw := strings.TrimSpace(toolArgs)
+	if raw == "" {
+		return ""
+	}
+	var asStr string
+	if strings.HasPrefix(raw, `"`) && json.Unmarshal([]byte(raw), &asStr) == nil {
+		raw = strings.TrimSpace(asStr)
+	}
+	var obj struct {
+		Query string `json:"query"`
+	}
+	if json.Unmarshal([]byte(raw), &obj) == nil {
+		return strings.TrimSpace(obj.Query)
+	}
+	return ""
+}
 
 // ProgressUpdate is a concise, normalized status suitable for the CLI row.
 type ProgressUpdate struct {
@@ -85,6 +106,9 @@ func streamEventDebugDetails(event StreamEvent) []string {
 }
 
 func progressUpdateForEvent(event StreamEvent) (ProgressUpdate, bool) {
+	if event.Type == "reasoning" {
+		return ProgressUpdate{Stage: ui.ProgressPreparing, Label: "Thinking"}, true
+	}
 	if event.Type == "message" {
 		return ProgressUpdate{Stage: ui.ProgressResponding, Label: "Writing response"}, event.Message != ""
 	}
@@ -124,6 +148,9 @@ func progressUpdateForEvent(event StreamEvent) (ProgressUpdate, bool) {
 	if strings.Contains(name, "search") || strings.Contains(name, "web") {
 		if toolStateComplete(state) {
 			return ProgressUpdate{Stage: ui.ProgressResponding, Label: "Writing response"}, true
+		}
+		if query := ExtractSearchQuery(event.ToolArgs); query != "" {
+			return ProgressUpdate{Stage: ui.ProgressSearching, Label: "Searching the web: " + query}, true
 		}
 		return ProgressUpdate{Stage: ui.ProgressSearching, Label: "Searching the web"}, true
 	}

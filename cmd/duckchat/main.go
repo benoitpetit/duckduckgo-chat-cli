@@ -1440,12 +1440,74 @@ func runOneShot(options cliOptions) int {
 			ui.Warningln("Could not shut down browser: %v", err)
 		}
 	}()
-	response, err := chat.ProcessInputContextWithContext(context.Background(), chatSession, preparedContext.Text, promptText, cfg, preparedContext.Sources)
+	var reasoningOpen bool
+	seenSearches := make(map[string]struct{})
+	renderStatusEvent := func(kind, text string) {
+		if options.jsonOutput || text == "" {
+			return
+		}
+		switch kind {
+		case "search":
+			if _, dup := seenSearches[text]; dup {
+				return
+			}
+			seenSearches[text] = struct{}{}
+			if reasoningOpen {
+				fmt.Fprintln(os.Stderr)
+				reasoningOpen = false
+			}
+			fmt.Fprintf(os.Stderr, "[Searching the web] %s\n", text)
+		case "reasoning":
+			if !reasoningOpen {
+				reasoningOpen = true
+				fmt.Fprintln(os.Stderr, "[Thinking]")
+			}
+			_, _ = os.Stderr.WriteString(text)
+		}
+	}
+	closeReasoningLine := func() {
+		if reasoningOpen {
+			reasoningOpen = false
+			fmt.Fprint(os.Stderr, "\n\n")
+		}
+	}
+	var response string
+	streamed := false
+	if !options.jsonOutput && len(options.files) == 0 && len(options.urls) == 0 && len(options.searches) == 0 && len(preparedContext.Images) == 0 {
+		response, err = chat.ProcessInputContextStreamWithEvents(context.Background(), chatSession, promptText, cfg, func(chunk string) error {
+			clean := chat.StripProviderCitationTokens(chunk)
+			if clean != "" {
+				closeReasoningLine()
+				streamed = true
+				_, _ = os.Stdout.WriteString(clean)
+			}
+			return nil
+		}, func(ev chat.StreamEvent) {
+			switch ev.Type {
+			case "tool":
+				if strings.Contains(strings.ToLower(ev.ToolName), "search") && strings.ToLower(ev.State) == "call" {
+					if q := chat.ExtractSearchQuery(ev.ToolArgs); q != "" {
+						renderStatusEvent("search", q)
+					}
+				}
+			case "reasoning":
+				if ev.State == "text-delta" && ev.Message != "" {
+					renderStatusEvent("reasoning", ev.Message)
+				}
+			}
+		})
+		closeReasoningLine()
+	} else {
+		response, err = chat.ProcessInputContextWithContext(context.Background(), chatSession, preparedContext.Text, promptText, cfg, preparedContext.Sources)
+	}
 	if err != nil {
+		if streamed {
+			fmt.Fprintln(os.Stdout)
+		}
 		printOneShotError(options, err.Error())
 		return 1
 	}
-	if response == "" {
+	if response == "" && !streamed {
 		printOneShotError(options, "received an empty response")
 		return 1
 	}
@@ -1457,6 +1519,10 @@ func runOneShot(options cliOptions) int {
 		if err := writeJSON(map[string]string{"response": response, "model": string(model)}); err != nil {
 			fmt.Fprintln(os.Stderr, "duckchat: could not write JSON response:", err)
 			return 1
+		}
+	} else if streamed {
+		if !strings.HasSuffix(response, "\n") {
+			fmt.Fprintln(os.Stdout)
 		}
 	} else {
 		fmt.Println(response)

@@ -15,6 +15,7 @@ import (
 
 type displayEntry struct {
 	user           bool
+	muted          bool
 	model          string
 	markdown       string
 	framedOverride *bool
@@ -82,6 +83,17 @@ func (v *ConversationView) RecordAssistantWithFrame(model, markdown string, fram
 	}
 	v.mu.Lock()
 	v.entries = append(v.entries, displayEntry{model: model, markdown: markdown, framedOverride: &framed})
+	v.mu.Unlock()
+}
+
+// RecordMuted retains transient status output (web search queries, thinking
+// blocks) so terminal resize redraws keep them in place above the answer.
+func (v *ConversationView) RecordMuted(text string) {
+	if v == nil || strings.TrimSpace(text) == "" {
+		return
+	}
+	v.mu.Lock()
+	v.entries = append(v.entries, displayEntry{muted: true, markdown: text})
 	v.mu.Unlock()
 }
 
@@ -218,6 +230,10 @@ func (v *ConversationView) Redraw(width int) {
 			printDisplayUser(entry.markdown, width)
 			continue
 		}
+		if entry.muted {
+			printDisplayMuted(entry.markdown, width)
+			continue
+		}
 		entryFramed := framed
 		if entry.framedOverride != nil {
 			entryFramed = *entry.framedOverride
@@ -237,4 +253,14 @@ func printDisplayUser(input string, width int) {
 		}
 		fmt.Println(ansi.Hardwrap(part, width, true))
 	}
+}
+
+func printDisplayMuted(text string, width int) {
+	if width < 8 {
+		width = 8
+	}
+	for _, part := range strings.Split(text, "\n") {
+		ui.Mutedln("%s", ansi.Hardwrap(normalizeFrameLine(part), width, true))
+	}
+	fmt.Println()
 }

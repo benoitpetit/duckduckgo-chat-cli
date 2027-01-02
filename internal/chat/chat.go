@@ -632,11 +632,68 @@ func processInputWithRoleLengths(c *Chat, input string, cfg *config.Config, user
 			debugTrace.RecordProgress(update)
 		}
 	}
-	recordEvent := func(event StreamEvent) {
-		if !ui.DebugEnabled() {
+	var liveMu sync.Mutex
+	var reasoningShown, searchShown, spinnerStopped bool
+	var reasoningBuf strings.Builder
+	seenSearches := make(map[string]struct{})
+	flushReasoning := func() {
+		if !reasoningShown {
 			return
 		}
-		debugTrace.RecordEvent(event)
+		reasoningShown = false
+		fmt.Fprint(os.Stdout, "\n\n")
+		if c.Display != nil && reasoningBuf.Len() > 0 {
+			c.Display.RecordMuted("[Thinking]\n" + strings.TrimSpace(reasoningBuf.String()))
+			reasoningBuf.Reset()
+		}
+	}
+	recordEvent := func(event StreamEvent) {
+		if ui.DebugEnabled() {
+			debugTrace.RecordEvent(event)
+		}
+		liveMu.Lock()
+		defer liveMu.Unlock()
+		switch event.Type {
+		case "tool":
+			if strings.Contains(strings.ToLower(event.ToolName), "search") && !toolStateComplete(strings.ToLower(event.State)) {
+				if q := ExtractSearchQuery(event.ToolArgs); q != "" {
+					if _, dup := seenSearches[q]; !dup {
+						seenSearches[q] = struct{}{}
+						flushReasoning()
+						searchShown = true
+						if c.Display != nil {
+							spinner.ClearForRedraw()
+							ui.Mutedln("[Searching the web] %s", q)
+							c.Display.RecordMuted("[Searching the web] " + q)
+							spinner.ResumeAfterRedraw()
+						} else {
+							spinner.Stop()
+							spinnerStopped = true
+							ui.Mutedln("[Searching the web] %s", q)
+						}
+					}
+				}
+			}
+		case "reasoning":
+			if event.State == "text-delta" && event.Message != "" {
+				if !spinnerStopped {
+					spinner.Stop()
+					spinnerStopped = true
+				}
+				if !reasoningShown {
+					reasoningShown = true
+					ui.Mutedln("[Thinking]")
+				}
+				reasoningBuf.WriteString(event.Message)
+				ui.MutedColor.Printf("%s", event.Message)
+			}
+		case "message":
+			if reasoningShown && event.Message != "" {
+				flushReasoning()
+			} else if searchShown && event.Message != "" {
+				searchShown = false
+			}
+		}
 	}
 	fetch := func(ctx context.Context, content string) (<-chan string, <-chan error, error) {
 		return c.FetchStreamWithErrorsAndProgressEvents(ctx, content, recordProgress, recordEvent)
@@ -644,6 +701,9 @@ func processInputWithRoleLengths(c *Chat, input string, cfg *config.Config, user
 	response, err := processInputWithTokenRoles(ctx, c, input, cfg, func(stream <-chan string) string {
 		return RenderStreamWithView(stream, shortenModelName(string(c.Model)), spinner, cfg.Appearance.FrameResponses, c.Display)
 	}, fetch, userContentLength, contextContentLength)
+	liveMu.Lock()
+	flushReasoning()
+	liveMu.Unlock()
 	if err == nil && c.Display != nil {
 		c.Display.RecordAssistant(modelLabel(), response)
 	}
@@ -879,10 +939,23 @@ func ProcessInputContext(ctx context.Context, c *Chat, input string, cfg *config
 // chunk to onDelta. If the callback fails, generation is cancelled and the
 // partial user/assistant turn is rolled back.
 func ProcessInputContextStream(ctx context.Context, c *Chat, input string, cfg *config.Config, onDelta func(string) error) (string, error) {
+	return ProcessInputContextStreamWithEvents(ctx, c, input, cfg, onDelta, nil)
+}
+
+// ProcessInputContextStreamWithEvents is like ProcessInputContextStream and
+// also forwards normalized StreamEvent values (search tool calls, reasoning
+// deltas, sources) to onEvent when non-nil.
+func ProcessInputContextStreamWithEvents(ctx context.Context, c *Chat, input string, cfg *config.Config, onDelta func(string) error, onEvent func(StreamEvent)) (string, error) {
 	if c == nil {
 		return "", fmt.Errorf("chat session is required")
 	}
-	return processInputContextStreamWithFetcher(ctx, c, input, cfg, onDelta, c.FetchStreamWithErrors)
+	fetch := c.FetchStreamWithErrors
+	if onEvent != nil {
+		fetch = func(fctx context.Context, content string) (<-chan string, <-chan error, error) {
+			return c.FetchStreamWithErrorsAndProgressEvents(fctx, content, nil, onEvent)
+		}
+	}
+	return processInputContextStreamWithFetcher(ctx, c, input, cfg, onDelta, fetch)
 }
 
 func processInputContextStreamWithFetcher(ctx context.Context, c *Chat, input string, cfg *config.Config, onDelta func(string) error, fetch func(context.Context, string) (<-chan string, <-chan error, error)) (string, error) {
@@ -1226,7 +1299,7 @@ func (c *Chat) fetchStreamWithErrorsAndProgress(ctx context.Context, content str
 				onEvent(event)
 			}
 			switch event.Type {
-			case "status", "tool":
+			case "status", "tool", "reasoning":
 				if onProgress != nil {
 					if update, ok := progressUpdateForEvent(event); ok {
 						onProgress(update)
@@ -1435,6 +1508,7 @@ func parseSSEEventLine(line string) (StreamEvent, bool) {
 		Role          string          `json:"role"`
 		Name          string          `json:"name"`
 		Message       string          `json:"message"`
+		Text          string          `json:"text"`
 		State         string          `json:"state"`
 		Status        string          `json:"status"`
 		ToolName      string          `json:"toolName"`
@@ -1457,6 +1531,9 @@ func parseSSEEventLine(line string) (StreamEvent, bool) {
 
 	if message.Role == "assistant" && message.Message != "" {
 		return StreamEvent{Type: "message", Message: message.Message}, true
+	}
+	if message.Role == "reasoning" {
+		return StreamEvent{Type: "reasoning", State: message.State, Message: message.Text, Raw: payload}, true
 	}
 	if strings.EqualFold(message.Role, "assistant") || strings.EqualFold(message.Role, "status") {
 		if status := normalizeStreamStatus(message.State, message.Status); status != "" {

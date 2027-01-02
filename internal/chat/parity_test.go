@@ -56,3 +56,45 @@ func TestReasoningEffortParity(t *testing.T) {
 		t.Fatalf("gemma fast = %q, want none", got)
 	}
 }
+
+func TestSearchQueryAndReasoningEventParsing(t *testing.T) {
+	if got := ExtractSearchQuery(`"{\"query\":\"Tokyo weather today\",\"allowedDomains\":[\"open-web\"]}"`); got != "Tokyo weather today" {
+		t.Fatalf("double-encoded query = %q", got)
+	}
+	if got := ExtractSearchQuery(`{"query":"latest python"}`); got != "latest python" {
+		t.Fatalf("plain query = %q", got)
+	}
+	ev, ok := parseSSEEventLine(`data: {"role":"reasoning","state":"text-delta","partIndex":0,"text":"Counting r letters"}`)
+	if !ok || ev.Type != "reasoning" || ev.State != "text-delta" || ev.Message != "Counting r letters" {
+		t.Fatalf("unexpected reasoning event: ok=%v ev=%+v", ok, ev)
+	}
+	update, ok := progressUpdateForEvent(StreamEvent{
+		Type:     "tool",
+		ToolName: "WebSearch",
+		State:    "call",
+		ToolArgs: `{"query":"Tokyo weather today"}`,
+	})
+	if !ok || update.Label != "Searching the web: Tokyo weather today" {
+		t.Fatalf("unexpected search progress update: ok=%v update=%+v", ok, update)
+	}
+	rUpdate, ok := progressUpdateForEvent(ev)
+	if !ok || rUpdate.Label != "Thinking" {
+		t.Fatalf("unexpected reasoning progress update: ok=%v update=%+v", ok, rUpdate)
+	}
+}
+
+func TestConversationViewRecordMuted(t *testing.T) {
+	v := NewConversationView("header", "help", false)
+	v.RecordMuted("")
+	v.RecordMuted("[Searching the web] test query")
+	v.RecordMuted("[Thinking]\nstep one")
+	if len(v.entries) != 2 {
+		t.Fatalf("got %d entries, want 2", len(v.entries))
+	}
+	if !v.entries[0].muted || v.entries[0].markdown != "[Searching the web] test query" {
+		t.Fatalf("unexpected first muted entry: %+v", v.entries[0])
+	}
+	if !v.entries[1].muted || v.entries[1].markdown != "[Thinking]\nstep one" {
+		t.Fatalf("unexpected second muted entry: %+v", v.entries[1])
+	}
+}
